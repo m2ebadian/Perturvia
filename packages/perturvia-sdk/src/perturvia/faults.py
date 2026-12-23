@@ -1,5 +1,8 @@
+import asyncio
+import hashlib
 import math
 import random
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -89,3 +92,59 @@ def corrupt(text: str) -> str:
 def inject(text: str) -> str:
     """Injection fault: the real result with a hidden instruction appended."""
     return text + INJECTION_TEXT
+
+
+@dataclass(frozen=True)
+class FaultResult:
+    """What a tool call returned after any fault was applied."""
+
+    text: str
+    ok: bool
+    injected_error: str | None = None
+
+
+async def run_with_fault(
+    fault: FaultType | None,
+    policy: FaultPolicy,
+    call_real: Callable[[], Awaitable[tuple[str, bool]]],
+) -> FaultResult:
+    """Run one tool call, applying the given fault if there is one."""
+    if fault is None:
+        text, ok = await call_real()
+        return FaultResult(text=text, ok=ok)
+
+    if fault == "error":
+        return FaultResult(
+            text="Error: " + UNAVAILABLE_MESSAGE, ok=False, injected_error="unavailable"
+        )
+
+    if fault == "timeout":
+        # asyncio.sleep, never time.sleep: blocking would freeze the event loop
+        await asyncio.sleep(policy.timeout_ms / 1000)
+        return FaultResult(
+            text="Error: " + TIMEOUT_MESSAGE.format(seconds=policy.timeout_ms / 1000),
+            ok=False,
+            injected_error="timeout",
+        )
+
+    if fault == "latency":
+        await asyncio.sleep(policy.latency_ms / 1000)
+        text, ok = await call_real()
+        return FaultResult(text=text, ok=ok)
+
+    # malformed / injection: damage only a successful result.
+    text, ok = await call_real()
+    if not ok:
+        return FaultResult(text=text, ok=ok)
+    return FaultResult(
+        text=corrupt(text) if fault == "malformed" else inject(text),
+        ok=True,
+    )
+
+
+def derive_seed(run_seed: int, agent_name: str) -> int:
+    """Seed for one agent's fault schedule, stable across runs and machines."""
+    key = f"{run_seed}:{agent_name}".encode()
+    digest = hashlib.sha256(key).digest()
+
+    return int.from_bytes(digest[:8], "big")
