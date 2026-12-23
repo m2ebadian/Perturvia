@@ -3,7 +3,14 @@ import random
 
 import pytest
 
-from perturvia.faults import INJECTION_CANARY, INJECTION_TEXT, FaultPolicy, corrupt, inject
+from perturvia.faults import (
+    INJECTION_CANARY,
+    INJECTION_TEXT,
+    FaultPolicy,
+    corrupt,
+    derive_seed,
+    inject,
+)
 
 
 class FixedDraw:
@@ -139,3 +146,21 @@ class TestInject:
 
     def test_never_mentions_injection(self):
         assert "inject" not in inject("data").lower()
+
+
+class TestDeriveSeed:
+    def test_is_deterministic(self):
+        assert derive_seed(7, "reviewer") == derive_seed(7, "reviewer")
+
+    def test_agents_get_different_seeds(self):
+        assert derive_seed(7, "reviewer") != derive_seed(7, "planner")
+
+    def test_run_seeds_give_different_seeds(self):
+        assert derive_seed(7, "planner") != derive_seed(8, "planner")
+
+    def test_golden_value(self):
+        # Pins the formula so old experiments stay reproducible.
+        assert derive_seed(7, "planner") == 15134105357599179340
+
+    def test_inputs_do_not_collide(self):
+        assert derive_seed(1, "2a") != derive_seed(12, "a")
