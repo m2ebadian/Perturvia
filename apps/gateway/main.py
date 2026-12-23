@@ -26,6 +26,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from upstream import UpstreamRegistry, UpstreamUnavailableError
 
+HOST_ENV_VAR = "PERTURVIA_GATEWAY_HOST"
 HOST = "127.0.0.1"
 PORT = 8100
 # Agents keep a stream open, so without a limit shutdown would wait for them.
@@ -42,6 +43,11 @@ LOCALHOST_ONLY = TransportSecuritySettings(
     allowed_hosts=["127.0.0.1:*", "localhost:*"],
     allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
 )
+
+
+def load_host() -> str:
+    """Return the address to listen on, localhost unless configured."""
+    return os.getenv(HOST_ENV_VAR, "").strip() or HOST
 
 
 def load_call_timeout() -> float:
@@ -134,4 +140,9 @@ def create_app() -> Starlette:
 
 
 if __name__ == "__main__":
-    uvicorn.run(create_app(), host=HOST, port=PORT, timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S)
+    uvicorn.run(
+        create_app(),
+        host=load_host(),
+        port=PORT,
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,
+    )
