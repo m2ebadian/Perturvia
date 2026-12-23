@@ -23,9 +23,10 @@ class Trace(Base):
     __tablename__ = "traces"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('running', 'completed', 'failed')",
+            "status IN ('pending', 'running', 'completed', 'failed', 'no_report', 'expired')",
             name="ck_traces_status",
         ),
+        UniqueConstraint("token_hash", name="uq_traces_token_hash"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("uuidv7()"))
     agent_id: Mapped[UUID | None] = mapped_column(
@@ -41,8 +42,15 @@ class Trace(Base):
     trial_number: Mapped[int | None] = mapped_column(nullable=True)
     final_output: Mapped[str | None] = mapped_column(Text, nullable=True)
     outcome: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the first agent connected. NULL until then for gateway runs.
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # SHA-256 hex of the run token. NULL for SDK traces.
+    token_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     spans: Mapped[list["Span"]] = relationship(order_by="Span.sequence")
 
 

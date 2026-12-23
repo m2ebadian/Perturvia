@@ -12,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+TraceStatus = Literal["pending", "running", "completed", "failed", "no_report", "expired"]
 SpanKind = Literal["agent", "llm", "tool"]
 SpanStatus = Literal["ok", "error"]
 
@@ -42,14 +43,14 @@ class TraceRead(BaseModel):
     id: UUID
     agent_id: UUID | None
     task: str
-    status: Literal["running", "completed", "failed"]
+    status: TraceStatus
     config: dict[str, Any]
     seed: int | None
     experiment_id: UUID | None
     trial_number: int | None
     final_output: str | None
     outcome: dict[str, Any] | None
-    started_at: datetime
+    started_at: datetime | None
     ended_at: datetime | None
 
 

@@ -31,6 +31,8 @@ def _constraint_name(exc: IntegrityError) -> str | None:
 @router.post("", response_model=TraceRead, status_code=201)
 def create_trace(trace: TraceCreate, db: Annotated[Session, Depends(get_db)]):
     new_trace = Trace(**trace.model_dump(exclude_none=True))
+    if new_trace.started_at is None:
+        new_trace.started_at = datetime.now(UTC)
     db.add(new_trace)
     try:
         db.commit()
@@ -117,7 +119,7 @@ def list_traces(
         query = query.where(Trace.agent_id == agent_id)
     if experiment_id is not None:
         query = query.where(Trace.experiment_id == experiment_id)
-    query = query.order_by(Trace.started_at.desc(), Trace.id.desc()).limit(limit)
+    query = query.order_by(Trace.created_at.desc(), Trace.id.desc()).limit(limit)
     return db.scalars(query).all()
 
 
