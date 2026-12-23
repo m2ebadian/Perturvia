@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database.dependencies import get_db
 from app.models.agent import Agent, ToolTrace
-from app.routers import traces
+from app.routers import runs, traces
 from app.schemas.agent import AgentCreate, AgentRead
 from app.schemas.run_metrics import RunMetricsRead
 from app.schemas.tool_trace import ToolTraceCreate, ToolTraceRead
@@ -16,6 +16,7 @@ from app.strict_json import StrictJSONRoute
 
 app = FastAPI(title="Perturvia API")
 app.router.route_class = StrictJSONRoute
+app.include_router(runs.router)
 app.include_router(traces.router)
 
 
