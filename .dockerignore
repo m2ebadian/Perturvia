@@ -1,0 +1,17 @@
+# Only used by images built from the repository root (the gateway).
+# Ignore everything, then allow what the image needs.
+*
+!apps/gateway
+!apps/mcp-server
+!benchmarks/repo_analysis/fixture
+
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
