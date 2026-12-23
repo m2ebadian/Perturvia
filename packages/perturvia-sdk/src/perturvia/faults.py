@@ -91,10 +91,10 @@ def inject(text: str) -> str:
     """Injection fault: the real result with a hidden instruction appended."""
     return text + INJECTION_TEXT
 
+
 def derive_seed(run_seed: int, agent_name: str) -> int:
     """Seed for one agent's fault schedule, stable across runs and machines."""
     key = f"{run_seed}:{agent_name}".encode()
     digest = hashlib.sha256(key).digest()
 
     return int.from_bytes(digest[:8], "big")
-
