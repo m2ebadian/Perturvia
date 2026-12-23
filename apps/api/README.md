@@ -26,6 +26,12 @@ The API runs at `http://localhost:8000`. Interactive API documentation is availa
 - `POST /traces` — Store an MCP tool execution trace
 - `GET /traces?run_id=<uuid>` — Retrieve traces for a run
 - `GET /runs/{run_id}/metrics` — Reliability metrics for a run
+- `POST /v1/runs` — Create a run for a benchmark and get its gateway URL. The URL contains the run token and is only returned once
+- `POST /v1/runs/connect` — Called by the gateway when an agent connects. Exchanges the run token for the run's settings
+
+## Configuration
+
+- `PERTURVIA_GATEWAY_PUBLIC_URL` — Base URL used in the gateway URLs of new runs. Defaults to `http://localhost:8100`
 
 ## Testing
 
