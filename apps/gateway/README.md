@@ -2,7 +2,7 @@
 
 An MCP gateway that agents connect to over Streamable HTTP. It forwards their tool calls to the repository tools in `apps/mcp-server`. See [ADR 0001](../../docs/adr/0001-mcp-gateway.md).
 
-This first version only proxies. It has no faults, spans or authentication yet, so it listens on localhost only.
+This first version only proxies. It has no faults, spans or authentication yet, so it is only reachable from your own machine.
 
 ## Connecting
 
@@ -25,6 +25,7 @@ http://localhost:8100/mcp/<run-token>/<agent-name>
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `PERTURVIA_GATEWAY_HOST` | `127.0.0.1` | Address to listen on. Compose sets it to `0.0.0.0` inside the container |
 | `PERTURVIA_GATEWAY_CALL_TIMEOUT_S` | `30` | Seconds a tool call or tool listing may take, including waiting for the process to start |
 
 ## Running locally
@@ -39,6 +40,20 @@ Then connect Claude Code from another terminal:
 ```bash
 claude mcp add --transport http perturvia-test http://localhost:8100/mcp/dev/claude
 ```
+
+## Running in Docker
+
+Compose reads the env file of every service, so create `apps/api/.env` from `apps/api/.env.example` first, even if you only run the gateway. Then, from the repository root:
+
+```bash
+docker compose up -d --build gateway
+```
+
+The URL is the same as when running locally, so stop a local gateway first.
+
+- The port is published on `127.0.0.1` only. Keep it that way until the gateway has authentication.
+- The image contains the gateway, the repo tools and the benchmark fixture, with all packages installed. The source is not mounted, so rebuild after changing any of them.
+- See the log with `docker compose logs gateway`.
 
 ## Development
 
