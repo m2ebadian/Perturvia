@@ -58,7 +58,7 @@ The most dangerous of these are also blocked by permission rules in `.claude/set
 2. **Isolate.** Work in a dedicated git worktree on a branch named `feat/...`, `fix/...` or `chore/...`, created from the latest `origin/dev`.
 3. **Stay in scope.** Change only the files the task needs. If you find another problem, report it; don't fix it.
 4. **Verify before reporting.** Run the checks for every app you touched:
-   - Python (`apps/api`, `apps/mcp-server`, `packages/perturvia-sdk`): `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`
+   - Python (`apps/api`,`apps/gateway`, `apps/mcp-server`, `packages/perturvia-sdk`): `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`
    - Web (`apps/web`): `npm run format:check`, `npm run lint`, `npx next typegen`, `npx tsc --noEmit`, `npm run build`
 5. **Commit and hand off.** Make small, focused commits with conventional messages (`feat(sdk): ...`, `fix(agent-runner): ...`). Push the branch and open a PR to `dev` only if I asked you to.
 6. **Report.** List what changed and why (file by file), what you ran and its actual output, anything you couldn't verify, and anything you noticed but left alone.
