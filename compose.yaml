@@ -45,6 +45,17 @@ services:
     environment:
       WATCHPACK_POLLING: "true"
 
+  gateway:
+    build:
+      context: .
+      dockerfile: apps/gateway/Dockerfile
+    ports:
+      # Localhost only, because the gateway has no authentication yet.
+      - "127.0.0.1:8100:8100"
+    environment:
+      # Docker can only forward to the gateway if it listens on all interfaces.
+      PERTURVIA_GATEWAY_HOST: "0.0.0.0"
+
 volumes:
   web_node_modules:
   web_next:

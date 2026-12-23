@@ -8,7 +8,13 @@ from conftest import running_gateway, upstream_processes
 from mcp import Client
 from mcp.shared.exceptions import MCPError
 
-from main import CALL_TIMEOUT_ENV_VAR, DEFAULT_CALL_TIMEOUT_S, load_call_timeout
+from main import (
+    CALL_TIMEOUT_ENV_VAR,
+    DEFAULT_CALL_TIMEOUT_S,
+    HOST_ENV_VAR,
+    load_call_timeout,
+    load_host,
+)
 from upstream import FIXTURE_DIR, TIMEOUT_MESSAGE, UNAVAILABLE_MESSAGE, server_params
 
 INITIALIZE = {
@@ -165,6 +171,21 @@ def test_slow_upstream_is_a_tool_error(monkeypatch):
 
     with running_gateway() as gateway:
         asyncio.run(go(gateway))
+
+
+class TestLoadHost:
+    def test_defaults_to_localhost(self, monkeypatch):
+        monkeypatch.delenv(HOST_ENV_VAR, raising=False)
+        assert load_host() == "127.0.0.1"
+
+    @pytest.mark.parametrize("value", ["", "  "])
+    def test_blank_uses_localhost(self, monkeypatch, value):
+        monkeypatch.setenv(HOST_ENV_VAR, value)
+        assert load_host() == "127.0.0.1"
+
+    def test_reads_the_environment_variable(self, monkeypatch):
+        monkeypatch.setenv(HOST_ENV_VAR, "0.0.0.0")
+        assert load_host() == "0.0.0.0"
 
 
 class TestLoadCallTimeout:
