@@ -1,8 +1,11 @@
-# Only used by images built from the repository root (the gateway).
-# Ignore everything, then allow what the image needs.
+# Only used by images built from the repository root (the API and the gateway).
+# Ignore everything, then allow what the images need.
 *
+!apps/api
 !apps/gateway
 !apps/mcp-server
+!packages/perturvia-sdk
+!benchmarks/repo_analysis/benchmark.json
 !benchmarks/repo_analysis/fixture
 
 **/.venv

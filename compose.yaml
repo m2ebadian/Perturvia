@@ -3,18 +3,22 @@ services:
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
     ports:
-      - "8000:8000"
+      # Localhost only, because the API has no authentication yet.
+      - "127.0.0.1:8000:8000"
     env_file:
       - ./apps/api/.env
     depends_on:
       db:
         condition: service_healthy
     volumes:
-      - ./apps/api:/app
-      - api_venv:/app/.venv
+      - ./apps/api:/repo/apps/api
+      - api_repo_venv:/repo/apps/api/.venv
+      # Auto-reload only watches apps/api. Restart the API after changing these.
+      - ./packages/perturvia-sdk/src:/repo/packages/perturvia-sdk/src:ro
+      - ./benchmarks:/repo/benchmarks:ro
 
   db:
     image: postgres:18
@@ -59,5 +63,5 @@ services:
 volumes:
   web_node_modules:
   web_next:
-  api_venv:
+  api_repo_venv:
   db_data_pg18:
