@@ -19,8 +19,9 @@ from app.schemas.trace import (
     TraceRead,
     TraceUpdate,
 )
+from app.strict_json import StrictJSONRoute
 
-router = APIRouter(prefix="/v1/traces", tags=["traces"])
+router = APIRouter(prefix="/v1/traces", tags=["traces"], route_class=StrictJSONRoute)
 
 
 def _constraint_name(exc: IntegrityError) -> str | None:
