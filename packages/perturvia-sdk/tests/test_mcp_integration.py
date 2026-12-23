@@ -17,7 +17,6 @@ from perturvia.faults import (
     corrupt,
     inject,
 )
-from perturvia.integrations import mcp as mcp_integration
 from perturvia.integrations.mcp import traced_tools
 
 REAL_TEXT = json.dumps({"path": "README.md", "content": "# Perturvia", "truncated": False})
@@ -76,7 +75,7 @@ def sleeps(monkeypatch) -> list[float]:
     async def fake_sleep(seconds: float) -> None:
         recorded.append(seconds)
 
-    monkeypatch.setattr(mcp_integration.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     return recorded
 
 
