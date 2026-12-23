@@ -3,7 +3,6 @@
 Requires the ``mcp`` extra: ``pip install "perturvia[mcp]"``.
 """
 
-import asyncio
 import json
 import random
 from typing import Any
@@ -21,14 +20,7 @@ except ImportError as exc:
 from opentelemetry.trace import Span
 
 import perturvia
-from perturvia.faults import (
-    TIMEOUT_MESSAGE,
-    UNAVAILABLE_MESSAGE,
-    FaultPolicy,
-    FaultType,
-    corrupt,
-    inject,
-)
+from perturvia.faults import FaultPolicy, FaultType, run_with_fault
 
 __all__ = ["traced_tools"]
 
@@ -82,33 +74,17 @@ def _wrap(
             # decide() runs on every call, even ones that get no fault, so each call
             # consumes exactly one draw and a seed always gives the same schedule.
             fault = faults.decide(rng) if faults is not None else None
-            if fault is None:
-                text, _ = await _real_call(client, span, tool.name, arguments)
-                return text
+            # Without faults the default policy is never used: fault is always None.
+            policy = faults if faults is not None else FaultPolicy()
+            if fault is not None:
+                span.set_attribute("perturvia.fault", _fault_record(fault, policy))
 
-            assert faults is not None
-            span.set_attribute("perturvia.fault", _fault_record(fault, faults))
-
-            if fault == "error":
-                perturvia.mark_error(span, "unavailable")
-                return "Error: " + UNAVAILABLE_MESSAGE
-
-            if fault == "timeout":
-                # asyncio.sleep, never time.sleep: blocking would freeze the event loop.
-                await asyncio.sleep(faults.timeout_ms / 1000)
-                perturvia.mark_error(span, "timeout")
-                return "Error: " + TIMEOUT_MESSAGE.format(seconds=faults.timeout_ms / 1000)
-
-            if fault == "latency":
-                await asyncio.sleep(faults.latency_ms / 1000)
-                text, _ = await _real_call(client, span, tool.name, arguments)
-                return text
-
-            # malformed / injection: damage only a successful result.
-            text, ok = await _real_call(client, span, tool.name, arguments)
-            if not ok:
-                return text
-            return corrupt(text) if fault == "malformed" else inject(text)
+            result = await run_with_fault(
+                fault, policy, lambda: _real_call(client, span, tool.name, arguments)
+            )
+            if result.injected_error is not None:
+                perturvia.mark_error(span, result.injected_error)
+            return result.text
 
     return StructuredTool.from_function(
         coroutine=call,
