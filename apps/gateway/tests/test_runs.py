@@ -90,13 +90,13 @@ def test_injected_errors_never_reach_the_tool(gateway, api, monkeypatch):
 
 
 def test_injected_timeout_is_recorded_with_its_delay(gateway, api):
-    run_id = api.add_run("faulty", timeout_rate=1.0, timeout_ms=50)
+    run_id = api.add_run("faulty", timeout_rate=1.0, timeout_ms=500)
     [result] = asyncio.run(call_times(f"{gateway}/mcp/faulty/agent-a", 1))
     assert result.is_error
     [span] = api.spans(run_id, 1)
     assert span["error_type"] == "timeout"
-    assert span["fault"] == {"type": "timeout", "timeout_ms": 50}
-    assert span["duration_ms"] >= 45
+    assert span["fault"] == {"type": "timeout", "timeout_ms": 500}
+    assert span["duration_ms"] >= 450
 
 
 def test_injection_changes_what_the_agent_reads(gateway, api):
