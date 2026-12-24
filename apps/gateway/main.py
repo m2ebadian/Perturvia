@@ -24,6 +24,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
+from log_masking import log_config
 from upstream import UpstreamRegistry, UpstreamUnavailableError
 
 HOST_ENV_VAR = "PERTURVIA_GATEWAY_HOST"
@@ -144,5 +145,6 @@ if __name__ == "__main__":
         create_app(),
         host=load_host(),
         port=PORT,
+        log_config=log_config(),
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,
     )
