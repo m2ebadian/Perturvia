@@ -1,9 +1,11 @@
-# Build from the repository root: the gateway also needs the repo tools and the
-# benchmark fixture. It finds them by relative path, so keep the repo's layout.
+# Build from the repository root: the gateway also needs the perturvia package, the
+# repo tools and the benchmark fixture. It finds them by relative path, so keep the
+# repo's layout.
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 WORKDIR /repo
 
+COPY packages/perturvia-sdk packages/perturvia-sdk
 COPY apps/gateway/pyproject.toml apps/gateway/uv.lock apps/gateway/
 RUN uv sync --locked --no-dev --no-install-project --project apps/gateway
 

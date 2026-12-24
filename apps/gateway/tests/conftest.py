@@ -1,13 +1,117 @@
+import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from uuid import uuid4
 
 import psutil
 import pytest
 import uvicorn
+from perturvia.faults import FaultPolicy
 
-from main import HOST, SHUTDOWN_TIMEOUT_S, create_app
+from log_masking import log_config
+from main import API_URL_ENV_VAR, HOST, SHUTDOWN_TIMEOUT_S, create_app
+
+
+def wait_until(condition: Callable[[], bool], timeout: float = 10) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out waiting"
+        time.sleep(0.02)
+
+
+class FakeApi:
+    """The two API endpoints the gateway uses, over real HTTP."""
+
+    def __init__(self) -> None:
+        self.runs: dict[str, dict] = {}
+        self.connects: list[dict] = []
+        self.batches: list[tuple[str, list[dict]]] = []  # accepted: (run id, spans)
+        self.rejected_batches = 0
+        self.connect_status = 200
+        self.connect_delay = 0.0
+        self.spans_status = 201
+        self.spans_delay = 0.0
+
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers["Content-Length"])
+                body = json.loads(self.rfile.read(length))
+                status, answer = api.answer(self.path, body)
+                data = json.dumps(answer).encode()
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                except OSError:
+                    pass  # the gateway gave up waiting
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self._server.block_on_close = False
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def answer(self, path: str, body: dict) -> tuple[int, dict]:
+        if path == "/v1/runs/connect":
+            self.connects.append(body)
+            time.sleep(self.connect_delay)
+            if self.connect_status != 200:
+                return self.connect_status, {}
+            run = self.runs.get(body["token"])
+            return (200, run) if run else (404, {"detail": "Run not found"})
+
+        prefix, _, rest = path.partition("/v1/traces/")
+        run_id, _, suffix = rest.partition("/")
+        assert (prefix, suffix) == ("", "spans"), path
+        time.sleep(self.spans_delay)
+        if self.spans_status != 201:
+            self.rejected_batches += 1
+            return self.spans_status, {}
+        self.batches.append((run_id, body["spans"]))
+        return 201, {}
+
+    def add_run(self, token: str, *, seed: int = 1, **faults: float) -> str:
+        """Create a run and return its id."""
+        run_id = str(uuid4())
+        config = {"benchmark": "repo_analysis@1", "faults": asdict(FaultPolicy(**faults))}
+        self.runs[token] = {"id": run_id, "status": "running", "seed": seed, "config": config}
+        return run_id
+
+    def spans(self, run_id: str, count: int) -> list[dict]:
+        """Wait until the run has this many spans and return them in order."""
+
+        def received() -> list[dict]:
+            return [
+                span for batch_id, batch in self.batches if batch_id == run_id for span in batch
+            ]
+
+        wait_until(lambda: len(received()) >= count)
+        assert len(received()) == count
+        return sorted(received(), key=lambda span: span["sequence"])
+
+    def stop(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.fixture
+def api(monkeypatch) -> Iterator[FakeApi]:
+    fake = FakeApi()
+    for token in ("test-run", "run-1", "run-2", "run-3"):
+        fake.add_run(token)
+    monkeypatch.setenv(API_URL_ENV_VAR, fake.url)
+    yield fake
+    fake.stop()
 
 
 def upstream_processes() -> list[psutil.Process]:
@@ -26,7 +130,11 @@ def upstream_processes() -> list[psutil.Process]:
 def running_gateway() -> Iterator[str]:
     """Run the gateway on a free port and yield its base URL."""
     config = uvicorn.Config(
-        create_app(), host=HOST, port=0, timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S
+        create_app(),
+        host=HOST,
+        port=0,
+        log_config=log_config(),
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
@@ -45,6 +153,6 @@ def running_gateway() -> Iterator[str]:
 
 
 @pytest.fixture
-def gateway() -> Iterator[str]:
+def gateway(api) -> Iterator[str]:
     with running_gateway() as url:
         yield url

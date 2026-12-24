@@ -9,9 +9,11 @@ from mcp import Client
 from mcp.shared.exceptions import MCPError
 
 from main import (
+    API_URL_ENV_VAR,
     CALL_TIMEOUT_ENV_VAR,
     DEFAULT_CALL_TIMEOUT_S,
     HOST_ENV_VAR,
+    load_api_url,
     load_call_timeout,
     load_host,
 )
@@ -88,7 +90,7 @@ def test_path_outside_the_workspace_is_a_tool_error(gateway):
     asyncio.run(go())
 
 
-def test_agents_share_one_process_per_run_token():
+def test_agents_share_one_process_per_run_token(api):
     async def list_tools(url: str) -> None:
         async with Client(url) as agent:
             await agent.list_tools()
@@ -126,13 +128,14 @@ def test_valid_agent_name_is_accepted(gateway, name):
     assert post_initialize(f"{gateway}/mcp/test-run/{name}").status_code == 200
 
 
-def test_foreign_host_is_rejected_without_starting_a_process(gateway):
+def test_foreign_host_is_rejected_without_starting_a_run(gateway, api):
     response = post_initialize(f"{gateway}/mcp/test-run/agent-a", Host="evil.example:8100")
     assert response.status_code == 421
     assert upstream_processes() == []
+    assert api.connects == []
 
 
-def test_killed_upstream_only_breaks_its_own_run(gateway):
+def test_killed_upstream_only_breaks_its_own_run(gateway, api):
     async def go():
         read_file = ("read_file", {"path": "app/main.py"})
         async with Client(f"{gateway}/mcp/run-1/agent-a") as broken:
@@ -157,9 +160,12 @@ def test_killed_upstream_only_breaks_its_own_run(gateway):
             assert not (await new.call_tool(*read_file)).is_error
 
     asyncio.run(go())
+    spans = api.spans(api.runs["run-1"]["id"], 3)
+    assert [span["error_type"] for span in spans] == [None] + ["upstream_unavailable"] * 2
+    assert all(span["fault"] is None for span in spans)
 
 
-def test_slow_upstream_is_a_tool_error(monkeypatch):
+def test_slow_upstream_is_a_tool_error(api, monkeypatch):
     # Far shorter than starting the process takes.
     monkeypatch.setenv(CALL_TIMEOUT_ENV_VAR, "0.01")
 
@@ -171,6 +177,19 @@ def test_slow_upstream_is_a_tool_error(monkeypatch):
 
     with running_gateway() as gateway:
         asyncio.run(go(gateway))
+    [span] = api.spans(api.runs["test-run"]["id"], 1)
+    assert (span["status"], span["error_type"]) == ("error", "gateway_timeout")
+    assert span["fault"] is None
+
+
+class TestLoadApiUrl:
+    def test_defaults_to_localhost(self, monkeypatch):
+        monkeypatch.delenv(API_URL_ENV_VAR, raising=False)
+        assert load_api_url() == "http://localhost:8000"
+
+    def test_reads_the_environment_variable(self, monkeypatch):
+        monkeypatch.setenv(API_URL_ENV_VAR, "http://api:8000")
+        assert load_api_url() == "http://api:8000"
 
 
 class TestLoadHost:
