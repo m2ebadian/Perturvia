@@ -115,3 +115,12 @@ When working in `apps/web`, read `apps/web/AGENTS.md` and follow its Next.js doc
 
 - Never commit secrets. `.env` files are machine-specific and git-ignored.
 - Treat Docker volumes and the local database as data that cannot be recovered.
+
+### Readability
+
+- Write code a reviewer understands on first read. Prefer plain, boring code over clever code.
+- Small functions with one job and names that say what they do. No abbreviations a newcomer wouldn't know.
+- Comments explain why, not what. No comments that repeat the code.
+- Follow the patterns already in the file and app. Don't introduce a new pattern for one use.
+- No abstraction until there are at least two real uses for it.
+- Type hints on every function signature. Specific types over `Any` and `dict` where practical.
