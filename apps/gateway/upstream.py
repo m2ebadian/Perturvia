@@ -25,6 +25,14 @@ TIMEOUT_MESSAGE = "The tool server for this run took too long to answer."
 class UpstreamUnavailableError(Exception):
     """The repo-tools process did not answer. The message is safe to show to agents."""
 
+    error_type = "upstream_unavailable"  # recorded on the call's span
+
+
+class UpstreamTimeoutError(UpstreamUnavailableError):
+    """The repo-tools process took longer than the gateway's call timeout."""
+
+    error_type = "gateway_timeout"
+
 
 def server_params() -> StdioServerParameters:
     """Parameters for starting the repo tools on the benchmark fixture."""
@@ -73,7 +81,8 @@ class Upstream:
         """Send one request, waiting for the process to start if needed.
 
         Raises:
-            UpstreamUnavailableError: If the process is down or too slow.
+            UpstreamUnavailableError: If the process is down.
+            UpstreamTimeoutError: If the process is too slow.
             MCPError: If the process answered with a protocol error.
         """
         try:
@@ -86,7 +95,7 @@ class Upstream:
             raise
         except TimeoutError as exc:
             logger.warning("A repo-tools request took longer than %s s", self._call_timeout)
-            raise UpstreamUnavailableError(TIMEOUT_MESSAGE) from exc
+            raise UpstreamTimeoutError(TIMEOUT_MESSAGE) from exc
         except Exception as exc:
             if isinstance(exc, MCPError) and exc.code != CONNECTION_CLOSED:
                 raise  # a real answer from the process, so pass it on
