@@ -59,6 +59,9 @@ services:
     environment:
       # Docker can only forward to the gateway if it listens on all interfaces.
       PERTURVIA_GATEWAY_HOST: "0.0.0.0"
+      PERTURVIA_API_URL: "http://api:8000"
+    depends_on:
+      - api
 
 volumes:
   web_node_modules:
