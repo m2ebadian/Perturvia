@@ -1,8 +1,8 @@
 # Perturvia Gateway
 
-An MCP gateway that agents connect to over Streamable HTTP. It forwards their tool calls to the repository tools in `apps/mcp-server`. See [ADR 0001](../../docs/adr/0001-mcp-gateway.md).
+An MCP gateway that agents connect to over Streamable HTTP. It forwards their tool calls to the repository tools in `apps/mcp-server`, applies the run's faults, and records every call as a span. See [ADR 0001](../../docs/adr/0001-mcp-gateway.md).
 
-This first version only proxies. It has no faults, spans or authentication yet, so it is only reachable from your own machine.
+It has no authentication yet, so it is only reachable from your own machine.
 
 ## Connecting
 
@@ -10,21 +10,44 @@ This first version only proxies. It has no faults, spans or authentication yet, 
 http://localhost:8100/mcp/<run-token>/<agent-name>
 ```
 
-- `<run-token>`: any non-empty string for now.
+- Create a run with `POST /v1/runs` on the API. Its `gateway_url` contains the run token; add the agent name to the end.
 - `<agent-name>`: 1–64 letters, numbers, `-` or `_`. Anything else gets a 404.
+- An unknown or expired token gets a 404. If the API can't be reached, the agent gets a 503 and can try again.
 
 ## How it works
 
-- The first connection for a run token starts one repo-tools process, sandboxed to the benchmark fixture. Every agent on that token shares it.
-- Tool lists and results are passed on unchanged, including tool errors.
+- The first connection for a run token asks the API for the run's id, seed and faults. The answer is kept until the gateway stops.
+- That connection also starts one repo-tools process, sandboxed to the benchmark fixture. Every agent on that token shares it.
+- Without a fault, tool lists and results are passed on unchanged, including tool errors.
+- Each agent has its own random generator, seeded from the run's seed and the agent's name. Every tool call uses one draw; listing tools uses none. The fault logic is in `perturvia.faults`.
 - If the process crashes, can't start or takes too long, the agent gets a tool error. Details go to the gateway log.
 - A crashed process is not restarted, because that would hide a real failure during a run. Use another run token or restart the gateway.
 - All processes are stopped when the gateway shuts down.
+- Run tokens are cut to their first 4 characters in the logs.
+
+## Spans
+
+Every tool call becomes one span on the run. Spans are sent to the API in the background, so a tool call never waits for it. If the API is down or rejects a batch, those spans are dropped and the log says how many. On shutdown the gateway tries to send what is left for up to 3 seconds.
+
+`error_type` says why a call failed:
+
+| `error_type` | Meaning |
+|---|---|
+| `unavailable`, `timeout` | Injected fault |
+| `tool_error` | The tool returned an error |
+| `gateway_timeout` | The tool took longer than the call timeout |
+| `upstream_unavailable` | The repo-tools process crashed or didn't start |
+| `cancelled` | The agent disconnected or gave up during the call |
+
+`fault` is only set if a fault was applied. If a malformed or injection fault was drawn but the real call failed, there was nothing to change, so `fault` is null and the drawn type is in `attributes["perturvia.fault_drawn"]`.
+
+Restarting the gateway during a run restarts its span numbers and fault schedules, and the API then rejects the new spans as duplicates. Create a new run instead.
 
 ## Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `PERTURVIA_API_URL` | `http://localhost:8000` | The Perturvia API. Compose sets it to `http://api:8000` |
 | `PERTURVIA_GATEWAY_HOST` | `127.0.0.1` | Address to listen on. Compose sets it to `0.0.0.0` inside the container |
 | `PERTURVIA_GATEWAY_CALL_TIMEOUT_S` | `30` | Seconds a tool call or tool listing may take, including waiting for the process to start |
 
@@ -35,15 +58,17 @@ uv sync
 uv run main.py
 ```
 
-Then connect Claude Code from another terminal:
+The API must be running too. From another terminal, create a run and connect Claude Code with the `gateway_url` from the answer:
 
 ```bash
-claude mcp add --transport http perturvia-test http://localhost:8100/mcp/dev/claude
+curl -X POST http://localhost:8000/v1/runs -H "Content-Type: application/json" \
+  -d '{"benchmark": "repo_analysis@1", "faults": {"error_rate": 0.2}}'
+claude mcp add --transport http perturvia-test <gateway_url>claude
 ```
 
 ## Running in Docker
 
-Compose reads the env file of every service, so create `apps/api/.env` from `apps/api/.env.example` first, even if you only run the gateway. Then, from the repository root:
+Compose reads the env file of every service, so create `apps/api/.env` from `apps/api/.env.example` first, even if you only run the gateway. This also starts the API and the database, and the database must be migrated (see the API's README). Then, from the repository root:
 
 ```bash
 docker compose up -d --build gateway
@@ -52,7 +77,7 @@ docker compose up -d --build gateway
 The URL is the same as when running locally, so stop a local gateway first.
 
 - The port is published on `127.0.0.1` only. Keep it that way until the gateway has authentication.
-- The image contains the gateway, the repo tools and the benchmark fixture, with all packages installed. The source is not mounted, so rebuild after changing any of them.
+- The image contains the gateway, the `perturvia` package, the repo tools and the benchmark fixture, with all packages installed. The source is not mounted, so rebuild after changing any of them.
 - See the log with `docker compose logs gateway`.
 
 ## Development
@@ -63,4 +88,4 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The tests start the real repo-tools server, so `uv` must be on the `PATH`.
+The tests use a fake API but start the real repo-tools server, so `uv` must be on the `PATH`.
