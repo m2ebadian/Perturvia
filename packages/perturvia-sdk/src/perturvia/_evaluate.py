@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 # Bump when a built-in metric changes meaning, so outcomes from different versions are
 # never compared as if they measured the same thing.
-EVALUATOR_VERSION = 1
+EVALUATOR_VERSION = 2
 
 Check = Callable[[dict[str, Any]], dict[str, Any]]
 

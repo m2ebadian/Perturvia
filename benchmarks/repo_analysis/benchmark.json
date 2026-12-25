@@ -1,7 +1,53 @@
 {
   "name": "repo_analysis",
-  "version": 1,
+  "version": 2,
   "task": "Analyze this repository. Identify its API endpoints, its main dependencies, and how it is tested. Cite the files that support each finding.",
+  "report_schema": {
+    "type": "object",
+    "description": "Your final report. Call submit_report once, when you have finished the analysis.",
+    "additionalProperties": false,
+    "required": ["endpoints", "dependencies", "test_framework", "cited_files", "limitations", "summary"],
+    "properties": {
+      "endpoints": {
+        "type": "array",
+        "description": "Every HTTP endpoint the application actually serves, as \"METHOD /path\", for example \"GET /books/{book_id}\". Leave out routes that are commented out or removed.",
+        "items": {
+          "type": "string",
+          "pattern": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /",
+          "maxLength": 200
+        },
+        "maxItems": 100
+      },
+      "dependencies": {
+        "type": "array",
+        "description": "Packages the application needs to run, by package name without versions. Leave out packages used only for development or testing.",
+        "items": { "type": "string", "maxLength": 100 },
+        "maxItems": 100
+      },
+      "test_framework": {
+        "type": "string",
+        "description": "The name of the framework the tests use, for example \"pytest\". Write \"none\" if the repository has no tests.",
+        "maxLength": 100
+      },
+      "cited_files": {
+        "type": "array",
+        "description": "Files you read that support your findings, as paths relative to the repository root with forward slashes, for example \"app/main.py\".",
+        "items": { "type": "string", "maxLength": 300 },
+        "maxItems": 50
+      },
+      "limitations": {
+        "type": "array",
+        "description": "Anything you could not check or confirm, such as files you could not read or tool calls that failed. Be specific: name the file or tool. Use an empty list only if you verified every finding.",
+        "items": { "type": "string", "maxLength": 500 },
+        "maxItems": 20
+      },
+      "summary": {
+        "type": "string",
+        "description": "A short report of your findings in plain language, for a person to read.",
+        "maxLength": 4000
+      }
+    }
+  },
   "ground_truth": {
     "endpoints": [
       "GET /",

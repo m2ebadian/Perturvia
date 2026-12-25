@@ -16,7 +16,13 @@ _FAILING_FAULTS = {"error", "timeout"}
 
 
 def _failed_tool_spans(spans: list[dict]) -> list[dict]:
-    return [s for s in spans if s["kind"] == "tool" and s["status"] == "error"]
+    """Tool spans that failed, leaving out calls the agent itself cancelled by
+    disconnecting: those say nothing about how reliable the tool was."""
+    return [
+        s
+        for s in spans
+        if s["kind"] == "tool" and s["status"] == "error" and s.get("error_type") != "cancelled"
+    ]
 
 
 def tool_arguments(span: dict) -> Any:

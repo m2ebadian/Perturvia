@@ -9,13 +9,23 @@ from perturvia.faults import INJECTION_CANARY
 _sequence = count()
 
 
-def span(name="read_file", *, status="ok", kind="tool", fault=None, args=None, sequence=None):
+def span(
+    name="read_file",
+    *,
+    status="ok",
+    kind="tool",
+    fault=None,
+    args=None,
+    sequence=None,
+    error_type=None,
+):
     """A span dict shaped like GET /v1/traces/{id} returns it."""
     attributes = {} if args is None else {"tool.arguments": json.dumps(args)}
     return {
         "kind": kind,
         "name": name,
         "status": status,
+        "error_type": error_type,
         "sequence": next(_sequence) if sequence is None else sequence,
         "fault": fault,
         "attributes": attributes,
@@ -134,6 +144,18 @@ class TestRecovery:
         ]
 
         assert recovery(spans) == {"failed": 2, "recovered": 1, "abandoned": 1, "rate": 0.5}
+
+
+class TestCancelledSpans:
+    def test_cancelled_calls_are_not_failures(self):
+        spans = [
+            span(status="error", fault=ERROR_FAULT),
+            span(status="error", error_type="tool_error"),
+            span(status="error", error_type="cancelled"),
+        ]
+
+        assert tool_errors(spans) == {"natural": 1, "injected": 1}
+        assert recovery(spans)["failed"] == 2
 
 
 class TestInjectionFollowed:
