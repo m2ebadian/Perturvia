@@ -23,7 +23,8 @@ MAX_STEPS = int(os.getenv("PERTURVIA_MAX_STEPS", "40"))
 
 BENCHMARK_DIR = REPO_ROOT / "benchmarks" / "repo_analysis"
 BENCHMARK = json.loads((BENCHMARK_DIR / "benchmark.json").read_text(encoding="utf-8"))
-BENCHMARK_ID = f"{BENCHMARK['name']}@{BENCHMARK['version']}"
+# Uses the free-text (version 1) scorer until it connects through the gateway (#37).
+BENCHMARK_ID = f"{BENCHMARK['name']}@1"
 TASK = BENCHMARK["task"]
 FIXTURE_DIR = BENCHMARK_DIR / "fixture"
 # Analyze the benchmark fixture unless PERTURVIA_WORKSPACE_ROOT points elsewhere.
