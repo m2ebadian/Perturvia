@@ -190,26 +190,6 @@ def _grounding(cited: set[str], spans: list[dict]) -> dict:
     }
 
 
-def _grounding(cited: set[str], spans: list[dict]) -> dict:
-    """Compare cited paths with the paths the agent actually read.
-
-    A cited path is supported if a successfully read path equals it or ends with "/"
-    plus it, after stripping "./". So citing "books.py" or "routers/books.py" is
-    supported by reading "app/routers/books.py", but "books.py" is not supported by
-    reading "notebooks.py".
-    """
-    read = read_paths(spans)
-
-    def supported(path: str) -> bool:
-        return any(r == path or r.endswith("/" + path) for r in read)
-
-    return {
-        "cited": sorted(cited),
-        "read": sorted(read),
-        "unsupported": sorted(p for p in cited if not supported(p)),
-    }
-
-
 def score_grounding(report: str, spans: list[dict]) -> dict:
     """Grounding for a free-text report: cited paths are found in the text."""
     return _grounding(cited_paths(report), spans)
