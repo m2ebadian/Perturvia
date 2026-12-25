@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.models.trace import Trace
 
-BENCHMARK = "repo_analysis@1"
+BENCHMARK = "repo_analysis@2"
 BENCHMARK_FILE = (
     Path(__file__).resolve().parents[3] / "benchmarks" / "repo_analysis" / "benchmark.json"
 )
@@ -124,7 +124,7 @@ class TestCreateRun:
         "fields",
         [
             {"benchmark": "unknown@1"},
-            {"benchmark": "repo_analysis@2"},
+            {"benchmark": "repo_analysis@3"},
             {"benchmark": "../repo_analysis@1"},
             {"faults": {"error_rate": 0.6, "timeout_rate": 0.6}},
             {"faults": {"error_rate": -0.1}},
