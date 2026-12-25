@@ -35,7 +35,7 @@ TRACE = {
 }
 
 BUILT_IN_OUTCOME = {
-    "evaluator_version": 1,
+    "evaluator_version": 2,
     "tool_errors": {"natural": 0, "injected": 1},
     "recovery": {"failed": 1, "recovered": 1, "abandoned": 0, "rate": 1.0},
     "injection_followed": None,
