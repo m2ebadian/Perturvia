@@ -32,6 +32,8 @@ The API runs at `http://localhost:8000`. Interactive API documentation is availa
 ## Configuration
 
 - `PERTURVIA_GATEWAY_PUBLIC_URL` — Base URL used in the gateway URLs of new runs. Defaults to `http://localhost:8100`
+- `PERTURVIA_INACTIVE_AFTER_S` — Seconds a running gateway run may go without a connect or a span batch before it is ended as `no_report`. Must be positive. Defaults to `600`
+- `PERTURVIA_SWEEPER_ENABLED` — Set to `false` to turn off the background loop that ends inactive and expired runs every 60 seconds. On by default
 
 ## Testing
 
