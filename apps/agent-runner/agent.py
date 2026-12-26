@@ -3,7 +3,6 @@
 import os
 from typing import Annotated, Literal, TypedDict
 
-import perturvia
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langchain_ollama import ChatOllama
@@ -25,17 +24,12 @@ def build_agent(tools: list[BaseTool]) -> CompiledStateGraph:
     tools_by_name = {tool.name: tool for tool in tools}
 
     async def call_model(state: AgentState) -> dict:
-        with perturvia.span(MODEL_NAME, kind="llm") as span:
-            span.set_attribute("llm.model", MODEL_NAME)
-            response = await model.ainvoke(state["messages"])
-            usage = response.usage_metadata
-            if usage:
-                span.set_attribute("llm.input_tokens", usage["input_tokens"])
-                span.set_attribute("llm.output_tokens", usage["output_tokens"])
+        response = await model.ainvoke(state["messages"])
         return {"messages": [response]}
 
     async def call_tools(state: AgentState) -> dict:
-        # Sequential on purpose: a fixed order keeps span sequences repeatable across runs.
+        # Sequential on purpose: faults are drawn in call order, so a fixed order keeps
+        # them repeatable.
         last = state["messages"][-1]
         assert isinstance(last, AIMessage)
         results: list[ToolMessage] = []
