@@ -22,6 +22,8 @@ from app.schemas.run import (
     RunCreate,
     RunCreated,
     RunReport,
+    RunStatus,
+    RunStatusCheck,
 )
 from app.scoring import score_run
 from app.strict_json import StrictJSONRoute
@@ -140,6 +142,14 @@ def connect_run(body: RunConnect, db: Annotated[Session, Depends(get_db)]):
         next_sequence=next_sequence,
         report_schema=BENCHMARKS[trace.config["benchmark"]].report_schema,
     )
+
+
+@router.post("/status", response_model=RunStatus)
+def get_run_status(body: RunStatusCheck, db: Annotated[Session, Depends(get_db)]):
+    # Must stay read-only: if a check counted as activity, the gateway's checks
+    # would keep every run alive and the sweeper would never end one.
+    trace = _find_run(db, body.token)
+    return RunStatus(status=trace.status)
 
 
 def _format_error(error: ValidationError) -> str:
