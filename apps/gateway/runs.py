@@ -179,8 +179,7 @@ class RunRegistry:
         }
         try:
             response = await self._api.post("/v1/runs/report", json=body)
-        except (httpx2.HTTPError, ValueError) as exc:
-            # ValueError: the report holds a number JSON has no form for, such as 1e999.
+        except httpx2.HTTPError as exc:
             logger.warning("Could not send a report to the API: %r", exc)
             raise ApiUnavailableError from exc
 

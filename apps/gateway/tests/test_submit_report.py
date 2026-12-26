@@ -1,6 +1,7 @@
 """The submit_report tool: what the agent and the API get, and when a run ends."""
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -222,12 +223,12 @@ def test_unreachable_api_keeps_the_run(gateway, api, run_id):
     assert not read.is_error
 
 
-def test_report_that_is_not_valid_json_is_a_tool_error(gateway, api, run_id):
+def test_report_with_a_number_json_cannot_represent_is_not_sent(gateway, api, run_id):
+    # Sent by hand, because the MCP client would turn the number into null.
+    params = {"name": "submit_report", "arguments": {"summary": float("inf")}}
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
+
     async def go() -> httpx2.Response:
-        body = (
-            '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":'
-            ' {"name": "submit_report", "arguments": {"summary": 1e999}}}'
-        )
         headers = {
             "Accept": "application/json, text/event-stream",
             "Content-Type": "application/json",
@@ -239,8 +240,11 @@ def test_report_that_is_not_valid_json_is_a_tool_error(gateway, api, run_id):
             await client.post(agent_url(gateway), json=initialized)
             return await client.post(agent_url(gateway), content=body)
 
-    assert UNREACHABLE in asyncio.run(go()).text
+    answer = asyncio.run(go()).text
+    assert "a number JSON can't represent" in answer
+    assert '"isError":true' in answer
     assert api.reports == []
+    assert_kept(gateway, api)
 
 
 def test_report_is_sent_after_earlier_spans(gateway, api, run_id):

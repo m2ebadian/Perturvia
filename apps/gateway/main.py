@@ -4,6 +4,7 @@ It forwards agents' MCP calls, applies their run's faults, and records each tool
 call as a span.
 """
 
+import json
 import logging
 import math
 import os
@@ -197,6 +198,16 @@ async def submit_report(
     This is not one of the run's tool calls: it uses no sequence number and no
     random draw, and records no span, so it can't change the run's faults.
     """
+    try:
+        json.dumps(report, allow_nan=False)
+    except ValueError:
+        return _text_result(
+            "The report was not submitted: it contains a number JSON can't represent, "
+            f"such as Infinity or NaN. Fix the report and call {SUBMIT_REPORT} again. "
+            "This did not use up an attempt.",
+            is_error=True,
+        )
+
     # The API scores the run when it accepts the report, so it needs the spans first.
     await spans.wait_until_sent()
     try:
