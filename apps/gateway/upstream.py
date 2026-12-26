@@ -51,25 +51,36 @@ class Upstream:
         self._call_timeout = call_timeout
         self._client: Client | None = None
         self._started = anyio.Event()  # also set when starting failed
+        self._running = anyio.CancelScope()
 
     async def run(self) -> None:
-        """Start the process and keep it open until cancelled.
+        """Start the process and keep it open until stopped or cancelled.
 
         The MCP client must be opened and closed by the same task, so this runs
         as a background task. It never raises, because an error here would
         cancel the other runs too.
         """
-        try:
-            # No cache: every tools/list goes to the process.
-            async with Client(server_params(), cache=None) as client:
-                self._client = client
+        with self._running:
+            try:
+                # No cache: every tools/list goes to the process.
+                async with Client(server_params(), cache=None) as client:
+                    self._client = client
+                    self._started.set()
+                    await anyio.sleep_forever()
+            except Exception:
+                logger.exception("The repo-tools process failed")
+            finally:
+                self._client = None
                 self._started.set()
-                await anyio.sleep_forever()
-        except Exception:
-            logger.exception("The repo-tools process failed")
-        finally:
-            self._client = None
-            self._started.set()
+
+    def stop(self) -> None:
+        """Make run() end the process and exit, even if it is still starting.
+
+        Requests in progress and later ones raise UpstreamUnavailableError.
+        """
+        self._client = None
+        self._started.set()  # requests waiting for the start must not wait any longer
+        self._running.cancel()
 
     async def list_tools(self, cursor: str | None = None) -> ListToolsResult:
         return await self._request(lambda client: client.list_tools(cursor=cursor))
@@ -104,7 +115,7 @@ class Upstream:
 
 
 class UpstreamRegistry:
-    """Starts one upstream per run token and stops them all at shutdown."""
+    """Starts one upstream per run token and stops it with its run or at shutdown."""
 
     def __init__(self, call_timeout: float) -> None:
         self._call_timeout = call_timeout
@@ -137,3 +148,9 @@ class UpstreamRegistry:
             self._upstreams[run_token] = upstream
             self._task_group.start_soon(upstream.run)
         return upstream
+
+    def stop(self, run_token: str) -> None:
+        """Remove the token's upstream and stop its process, if it has one."""
+        upstream = self._upstreams.pop(run_token, None)
+        if upstream is not None:
+            upstream.stop()

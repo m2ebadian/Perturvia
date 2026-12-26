@@ -43,7 +43,7 @@ def report_result(
 
 
 class FakeApi:
-    """The three API endpoints the gateway uses, over real HTTP."""
+    """The four API endpoints the gateway uses, over real HTTP."""
 
     def __init__(self) -> None:
         self.runs: dict[str, dict] = {}
@@ -52,7 +52,10 @@ class FakeApi:
         self.rejected_batches = 0
         self.reports: list[dict] = []
         self.report_answers: list[tuple[int, dict]] = []  # used in order, then accepted
+        self.status_checks: list[dict] = []
+        self.status_answer: tuple[int, dict] | None = None  # instead of the run's status
         self.requests: list[str] = []  # the path of every answered request, in order
+        self.request_heads: list[str] = []  # the request line and headers of every request
         self.connect_status = 200
         self.connect_delay = 0.0
         self.spans_status = 201
@@ -62,6 +65,7 @@ class FakeApi:
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
+                api.request_heads.append(f"{self.requestline}\n{self.headers}")
                 length = int(self.headers["Content-Length"])
                 body = json.loads(self.rfile.read(length))
                 status, answer = api.answer(self.path, body)
@@ -95,7 +99,16 @@ class FakeApi:
             if self.connect_status != 200:
                 return self.connect_status, {}
             run = self.runs.get(body["token"])
-            return (200, run) if run else (404, {"detail": "Run not found"})
+            if run is None or run["status"] not in ("pending", "running"):
+                return 404, {"detail": "Run not found"}
+            return 200, run
+
+        if path == "/v1/runs/status":
+            self.status_checks.append(body)
+            if self.status_answer is not None:
+                return self.status_answer
+            run = self.runs.get(body["token"])
+            return (200, {"status": run["status"]}) if run else (404, {"detail": "Run not found"})
 
         if path == "/v1/runs/report":
             self.reports.append(body)
@@ -166,6 +179,11 @@ def upstream_processes() -> list[psutil.Process]:
         except psutil.NoSuchProcess:
             pass
     return processes
+
+
+def process_tree() -> list[psutil.Process]:
+    """The repo-tools processes and their children (`uv run` starts Python as a child)."""
+    return [p for up in upstream_processes() for p in [up, *up.children(recursive=True)]]
 
 
 @contextmanager
