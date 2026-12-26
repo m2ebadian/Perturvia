@@ -2,6 +2,8 @@
 
 import asyncio
 import time
+from datetime import UTC, datetime
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -10,6 +12,7 @@ from mcp import Client
 from perturvia.faults import INJECTION_TEXT, UNAVAILABLE_MESSAGE
 from test_gateway import post_initialize
 
+from runs import ApiUnavailableError, Run, RunRegistry
 from upstream import Upstream
 
 READ_FILE = ("read_file", {"path": "app/main.py"})
@@ -178,3 +181,53 @@ def test_logs_never_contain_a_run_token(api, capsys):
     assert "answered a run connection with 500" in output
     assert TOKEN not in output
     assert unknown not in output
+
+
+CONNECT_ANSWER = {
+    "id": "0199f3a0-0000-7000-8000-000000000001",
+    "seed": 3,
+    "config": {"faults": {"error_rate": 0.5}},
+    "expires_at": "2027-01-02T03:04:05Z",
+    "next_sequence": 5,
+    "report_schema": {"type": "object"},
+}
+
+
+class TestConnectAnswer:
+    def connect(self, answer: dict) -> Run:
+        async def go() -> Run:
+            transport = httpx2.MockTransport(lambda request: httpx2.Response(200, json=answer))
+            async with httpx2.AsyncClient(base_url="http://api", transport=transport) as api:
+                return await RunRegistry(api).connect("token", "agent-a")
+
+        return asyncio.run(go())
+
+    def test_is_parsed(self):
+        run = self.connect(CONNECT_ANSWER)
+        assert run.id == UUID(CONNECT_ANSWER["id"])
+        assert run.expires_at == datetime(2027, 1, 2, 3, 4, 5, tzinfo=UTC)
+        assert run.report_schema == {"type": "object"}
+        assert run.tool_calls == 5
+        assert [run.next_sequence(), run.next_sequence()] == [5, 6]
+        assert run.tool_calls == 7
+
+    @pytest.mark.parametrize("field", ["expires_at", "next_sequence", "report_schema"])
+    def test_missing_field_is_unusable(self, field):
+        answer = {name: value for name, value in CONNECT_ANSWER.items() if name != field}
+        with pytest.raises(ApiUnavailableError):
+            self.connect(answer)
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("expires_at", None),
+            ("expires_at", "soon"),
+            ("expires_at", "2027-01-02T03:04:05"),  # no timezone
+            ("next_sequence", None),
+            ("report_schema", None),
+            ("report_schema", ["type"]),
+        ],
+    )
+    def test_invalid_field_is_unusable(self, field, value):
+        with pytest.raises(ApiUnavailableError):
+            self.connect({**CONNECT_ANSWER, field: value})
