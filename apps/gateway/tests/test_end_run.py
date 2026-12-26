@@ -1,4 +1,5 @@
-"""What happens to a run's repo-tools process when the run ends."""
+"""What happens to a run's repo-tools process when the run ends, and how the
+gateway notices runs the API ended."""
 
 import asyncio
 from collections.abc import Callable
@@ -10,6 +11,7 @@ import pytest
 from conftest import FakeApi, process_tree, running_gateway, upstream_processes, wait_until
 from mcp import Client
 from mcp_types import CallToolResult
+from test_gateway import post_initialize
 from test_submit_report import (
     ACCEPTED,
     READ_FILE,
@@ -17,6 +19,8 @@ from test_submit_report import (
     SUBMIT,
     TOKEN,
     agent_url,
+    assert_kept,
+    call,
     rejection,
     text,
 )
@@ -169,3 +173,84 @@ def test_call_in_progress_when_the_run_ends_is_a_tool_error(api, run_id, gateway
     assert (text(result), result.is_error) == (UNAVAILABLE_MESSAGE, True)
     [span] = api.spans(run_id, 1)
     assert span["error_type"] == "upstream_unavailable"
+
+
+class TestRunChecks:
+    @pytest.fixture(autouse=True)
+    def short_interval(self, monkeypatch) -> None:
+        monkeypatch.setattr("main.RUN_CHECK_INTERVAL_S", 0.05)
+
+    def wait_for_checks(self, api: FakeApi, count: int) -> None:
+        """Wait until the API has received this many more checks."""
+        target = len(api.status_checks) + count
+        wait_until(lambda: len(api.status_checks) >= target)
+
+    @pytest.mark.parametrize("answer", ["no_report", "404"])
+    def test_run_the_api_ended_is_ended(self, api, run_id, upstreams, gateway, answer):
+        call(gateway, READ_FILE)
+        processes = process_tree()
+        if answer == "404":
+            del api.runs[TOKEN]
+        else:
+            api.runs[TOKEN]["status"] = answer
+
+        assert_exited(processes)
+        assert TOKEN not in upstreams._upstreams
+        response = post_initialize(agent_url(gateway))
+        assert (response.status_code, response.text) == (404, "Run not found")
+        assert upstream_processes() == []
+
+    @pytest.mark.parametrize("status", ["running", "pending"])
+    def test_active_run_is_kept(self, api, run_id, gateway, status):
+        api.runs[TOKEN]["status"] = status
+        call(gateway, READ_FILE)
+        processes = upstream_processes()
+        self.wait_for_checks(api, 3)
+        assert_kept(gateway, api)
+        assert upstream_processes() == processes != []
+
+    def test_run_is_kept_when_the_api_answers_500(self, api, run_id, gateway):
+        call(gateway, READ_FILE)
+        processes = process_tree()
+        api.status_answer = (500, {})
+        self.wait_for_checks(api, 3)
+        assert_kept(gateway, api)
+        assert all(process.is_running() for process in processes)
+
+        # Later checks still work.
+        api.status_answer = (200, {"status": "no_report"})
+        assert_exited(processes)
+
+    def test_run_is_kept_when_the_api_is_unreachable(self, api, run_id, capsys):
+        output = ""
+
+        def failed_checks() -> int:
+            nonlocal output
+            output += capsys.readouterr().err
+            return output.count(f"Could not reach the API to check run {run_id}")
+
+        with running_gateway() as gateway:
+            call(gateway, READ_FILE)
+            processes = upstream_processes()
+            api.stop()
+            wait_until(lambda: failed_checks() >= 2, timeout=20)
+            assert_kept(gateway, api)
+            assert upstream_processes() == processes != []
+
+    def test_token_is_only_in_the_request_body(self, api, run_id, gateway, caplog):
+        call(gateway, READ_FILE)
+        for answer, log_message in [
+            ((500, {"token": TOKEN}), f"The API answered a check of run {run_id} with 500"),
+            ((200, {"token": TOKEN}), f"answer to a check of run {run_id} is not usable"),
+            ((404, {"token": TOKEN}), f"Run {run_id} ended"),
+        ]:
+            api.status_answer = answer
+            wait_until(lambda message=log_message: message in caplog.text)
+
+        # caplog sees the text before the gateway's formatter masks tokens. The access
+        # log is left out, because it shows the agent's own URL.
+        records = [record for record in caplog.records if record.name != "uvicorn.access"]
+        assert all(TOKEN not in record.getMessage() for record in records)
+        assert api.status_checks
+        assert all(check == {"token": TOKEN} for check in api.status_checks)
+        assert all(TOKEN not in head for head in api.request_heads)

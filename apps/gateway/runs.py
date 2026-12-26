@@ -111,6 +111,10 @@ class RunRegistry:
         except KeyError:
             raise UnknownRunError from None  # the KeyError would show the token
 
+    def tokens(self) -> list[str]:
+        """Return the tokens of all connected runs, as a copy that is safe to iterate over."""
+        return list(self._runs)
+
     def is_connected(self, run_token: str) -> bool:
         """Return whether the run is connected and has not been forgotten."""
         return run_token in self._runs
@@ -166,6 +170,40 @@ class RunRegistry:
             return _parse_run(response.json())
         except (KeyError, TypeError, ValueError) as exc:
             logger.warning("The API's answer to a run connection is not usable: %r", exc)
+            raise ApiUnavailableError from exc
+
+    async def request_status(self, run_token: str) -> str:
+        """Ask the API for a connected run's current status.
+
+        Raises:
+            UnknownRunError: If the API no longer accepts the token, or the run
+                was forgotten.
+            ApiUnavailableError: If the API gave no usable answer.
+        """
+        run = self.get(run_token)
+        try:
+            response = await self._api.post("/v1/runs/status", json={"token": run_token})
+        except Exception as exc:
+            # Any error: raising something unexpected would stop the gateway's checks.
+            logger.warning("Could not reach the API to check run %s: %r", run.id, exc)
+            raise ApiUnavailableError from exc
+
+        if response.status_code == 404:
+            raise UnknownRunError
+        if not response.is_success:
+            # Not the body: a validation error repeats the token.
+            logger.warning(
+                "The API answered a check of run %s with %s", run.id, response.status_code
+            )
+            raise ApiUnavailableError
+
+        try:
+            status = response.json()["status"]
+            if not isinstance(status, str):
+                raise TypeError("status is not a string")
+            return status
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.warning("The API's answer to a check of run %s is not usable: %r", run.id, exc)
             raise ApiUnavailableError from exc
 
     async def submit_report(

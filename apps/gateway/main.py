@@ -59,6 +59,10 @@ API_URL_ENV_VAR = "PERTURVIA_API_URL"
 DEFAULT_API_URL = "http://localhost:8000"
 API_TIMEOUT_S = 5.0
 
+# How often to ask the API whether the connected runs are still going.
+RUN_CHECK_INTERVAL_S = 60
+ACTIVE_STATUSES = ("pending", "running")
+
 SUBMIT_REPORT = "submit_report"
 SUBMIT_REPORT_DESCRIPTION = "Submit your final report. An accepted report ends the run."
 RUN_ENDED_MESSAGE = "This run has ended."
@@ -192,6 +196,37 @@ def end_run(runs: RunRegistry, upstreams: UpstreamRegistry, run_token: str) -> N
     upstreams.stop(run_token)
     if run is not None:
         logger.info("Run %s ended", run.id)
+
+
+async def check_run(runs: RunRegistry, upstreams: UpstreamRegistry, run_token: str) -> None:
+    """End the run if the API says it is over. Without a clear answer, keep it."""
+    try:
+        is_active = await runs.request_status(run_token) in ACTIVE_STATUSES
+    except UnknownRunError:
+        is_active = False
+    except ApiUnavailableError:
+        return  # already logged
+    if not is_active:
+        end_run(runs, upstreams, run_token)
+
+
+async def check_runs(runs: RunRegistry, upstreams: UpstreamRegistry) -> None:
+    """Keep checking the connected runs, because the API can end a run by itself."""
+    while True:
+        await anyio.sleep(RUN_CHECK_INTERVAL_S)
+        for run_token in runs.tokens():
+            await check_run(runs, upstreams, run_token)
+
+
+@asynccontextmanager
+async def run_checker(runs: RunRegistry, upstreams: UpstreamRegistry) -> AsyncIterator[None]:
+    """Check the runs in the background until exit."""
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(check_runs, runs, upstreams)
+        try:
+            yield
+        finally:
+            task_group.cancel_scope.cancel()
 
 
 async def submit_report(
@@ -357,7 +392,13 @@ def create_app() -> Starlette:
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         # Closed in reverse order: sessions first, so no agent is still calling a
         # stopped upstream, and spans after both, so the last calls are flushed.
-        async with api, spans.run(), upstreams.run(), sessions.run():
+        async with (
+            api,
+            spans.run(),
+            upstreams.run(),
+            run_checker(runs, upstreams),
+            sessions.run(),
+        ):
             yield
 
     route = Route("/mcp/{run_token}/{agent_name}", AgentEndpoint(runs, upstreams, sessions))
