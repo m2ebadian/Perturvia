@@ -1,3 +1,6 @@
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
@@ -13,8 +16,21 @@ from app.schemas.agent import AgentCreate, AgentRead
 from app.schemas.run_metrics import RunMetricsRead
 from app.schemas.tool_trace import ToolTraceCreate, ToolTraceRead
 from app.strict_json import StrictJSONRoute
+from app.sweeper import inactive_after, run_sweeper, sweeper_enabled
 
-app = FastAPI(title="Perturvia API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Run the sweeper for as long as the API is up."""
+    if not sweeper_enabled():
+        yield
+        return
+    sweeper = asyncio.create_task(run_sweeper(inactive_after()))
+    yield
+    sweeper.cancel()
+
+
+app = FastAPI(title="Perturvia API", lifespan=lifespan)
 app.router.route_class = StrictJSONRoute
 app.include_router(runs.router)
 app.include_router(traces.router)
