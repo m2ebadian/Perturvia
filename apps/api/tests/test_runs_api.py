@@ -412,7 +412,8 @@ class TestSubmitReport:
         assert all(len(error) <= 200 for error in errors)
         # Each endpoint breaks both its pattern and its length.
         paths = [error.split(":")[0] for error in errors]
-        assert paths == ["$.dependencies[0]"] + [f"$.endpoints[{i // 2}]" for i in range(9)]
+        endpoints = [f"$.endpoints[{index}]" for index in (0, 0, 10, 10, 11, 11, 1, 1, 2)]
+        assert paths == ["$.dependencies[0]", *endpoints]
 
     def test_long_error_keeps_its_reason(self, client):
         report = {**VALID_REPORT, "summary": "s" * 5000}
@@ -472,6 +473,19 @@ class TestSubmitReport:
         assert response.json()["accepted"] is True
         after = stored(run)
         assert (after.outcome, after.ended_at) == (before.outcome, before.ended_at)
+
+    def test_same_report_again_scores_a_run_without_outcome(self, client, stored, update_run):
+        run = start_run(client)
+        update_run(run, status="completed", end_reason="report", report=VALID_REPORT)
+        assert stored(run).outcome is None
+
+        response = submit(client, token_of(run), tool_calls=2)
+
+        assert response.status_code == 200
+        assert response.json()["accepted"] is True
+        outcome = stored(run).outcome
+        assert outcome["task_success"] is True
+        assert (outcome["tool_calls"], outcome["spans_missing"]) == (2, 2)
 
     def test_different_report_after_completion_conflicts(self, client, stored):
         run = start_run(client)

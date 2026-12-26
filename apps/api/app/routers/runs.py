@@ -165,7 +165,7 @@ def _has_unstorable_text(value: Any) -> bool:
 
 def _report_errors(report: dict[str, Any], schema: dict[str, Any]) -> list[str]:
     """Return what is wrong with a report, for the agent to fix. Empty if it is valid."""
-    errors = sorted(Draft202012Validator(schema).iter_errors(report), key=lambda e: e.path)
+    errors = sorted(Draft202012Validator(schema).iter_errors(report), key=lambda e: e.json_path)
     if errors:
         return [_format_error(error) for error in errors[:MAX_REPORT_ERRORS]]
     if _has_unstorable_text(report):
@@ -188,6 +188,7 @@ def _store_outcome(db: Session, run_id: UUID, benchmark: Benchmark, tool_calls: 
 def submit_report(body: RunReport, db: Annotated[Session, Depends(get_db)]):
     # Locked so that only one of several reports sent at once can be accepted.
     trace = _lock_run(db, body.token, allowed_statuses=("running", "completed"))
+    benchmark = BENCHMARKS[trace.config["benchmark"]]
     attempts_left = MAX_INVALID_REPORTS - trace.report_attempts
     accepted = ReportResult(
         accepted=True, errors=[], attempts_left=attempts_left, status="completed"
@@ -195,11 +196,13 @@ def submit_report(body: RunReport, db: Annotated[Session, Depends(get_db)]):
 
     if trace.status == "completed":
         # The gateway sends the same report again if it never got the answer.
-        if trace.report == body.report:
-            return accepted
-        raise HTTPException(status_code=409, detail="A report was already accepted")
+        if trace.report != body.report:
+            raise HTTPException(status_code=409, detail="A report was already accepted")
+        # Scoring failed or was interrupted the first time.
+        if trace.outcome is None:
+            _store_outcome(db, trace.id, benchmark, body.tool_calls)
+        return accepted
 
-    benchmark = BENCHMARKS[trace.config["benchmark"]]
     errors = _report_errors(body.report, benchmark.report_schema)
     if errors:
         trace.report_attempts += 1
