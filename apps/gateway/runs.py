@@ -111,9 +111,16 @@ class RunRegistry:
         except KeyError:
             raise UnknownRunError from None  # the KeyError would show the token
 
-    def forget(self, run_token: str) -> None:
-        """Drop a run that has ended, so the next request asks the API again."""
-        self._runs.pop(run_token, None)
+    def is_connected(self, run_token: str) -> bool:
+        """Return whether the run is connected and has not been forgotten."""
+        return run_token in self._runs
+
+    def forget(self, run_token: str) -> Run | None:
+        """Drop a run that has ended, so the next request asks the API again.
+
+        Returns the run, or None if it was already forgotten.
+        """
+        return self._runs.pop(run_token, None)
 
     async def connect(self, run_token: str, agent_name: str) -> Run:
         """Return the token's run, asking the API the first time.

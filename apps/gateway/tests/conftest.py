@@ -168,6 +168,11 @@ def upstream_processes() -> list[psutil.Process]:
     return processes
 
 
+def process_tree() -> list[psutil.Process]:
+    """The repo-tools processes and their children (`uv run` starts Python as a child)."""
+    return [p for up in upstream_processes() for p in [up, *up.children(recursive=True)]]
+
+
 @contextmanager
 def running_gateway() -> Iterator[str]:
     """Run the gateway on a free port and yield its base URL."""
