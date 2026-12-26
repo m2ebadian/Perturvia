@@ -56,8 +56,10 @@ def test_lists_the_upstream_tools_unchanged(gateway, mode):
             expected = await direct.list_tools()
         async with Client(f"{gateway}/mcp/test-run/agent-a", mode=mode) as agent:
             actual = await agent.list_tools()
-        assert {tool.name for tool in actual.tools} == {"list_files", "read_file", "search_text"}
-        assert actual.tools == expected.tools
+        *upstream_tools, submit_report = actual.tools
+        assert {tool.name for tool in upstream_tools} == {"list_files", "read_file", "search_text"}
+        assert upstream_tools == expected.tools
+        assert submit_report.name == "submit_report"
 
     asyncio.run(go())
 
