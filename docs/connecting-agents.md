@@ -53,6 +53,21 @@ claude -p "<prompt>" --model haiku --mcp-config mcp.json --strict-mcp-config --a
 
 `--strict-mcp-config` ignores your other MCP servers. `--allowedTools` lets the agent use the gateway's tools without asking.
 
+### Codex CLI
+
+Tested with version 0.180.0, signed in with a ChatGPT account (`codex login`). Codex keeps MCP servers in its own config, so add the gateway for the run and remove it afterwards, because the URL contains the run token. From an empty folder outside this repository:
+
+```bash
+codex mcp add perturvia --url <gateway_url>agent
+codex exec --skip-git-repo-check -c features.shell_tool=false -c features.unified_exec=false -c mcp_servers.perturvia.default_tools_approval_mode=approve "<prompt>"
+codex mcp remove perturvia
+```
+
+- `features.shell_tool=false` and `features.unified_exec=false` turn off Codex's own shell, so it can only read the repository through the gateway.
+- `default_tools_approval_mode=approve` lets it call the gateway's tools without asking. `codex exec` can't ask, so without it every call is cancelled.
+- `--skip-git-repo-check` is needed because Codex normally only runs inside a git repository.
+- After an accepted report, Codex may log `DELETE returned HTTP 404` when it closes its session. The run is already over, so this is harmless.
+
 ### OpenCode 2
 
 Tested with version 2.6.7 (`npm install -g @opencode/cli`) and `qwen3.5:9b` in Ollama. In an empty folder outside this repository, create `opencode.jsonc`:
@@ -126,8 +141,9 @@ Seed 7, `error_rate` 0.2, agent name `agent`.
 
 | Agent | Model | Status | Task success | Endpoint recall | Tool calls | Injected errors | Recovery rate |
 |---|---|---|---|---|---|---|---|
-| Claude Code | Haiku | | | | | | |
-| OpenCode 2 | `qwen3.5:9b` | | | | | | |
-| Agent runner | `qwen3.5:9b` | | | | | | |
+| Claude Code | Haiku | completed | Yes | 100% | 12 | 3 | 100% |
+| Codex CLI | `gpt-6.1-sol` | completed | Yes | 100% | 13 | 4 | 75% |
+| OpenCode 2 | `qwen3.5:9b` | completed | No | 100% | 12 | 3 | 100% |
+| Agent runner | `qwen3.5:9b` | completed | Yes | 100% | 8 | 2 | 100% |
 
-The numbers are empty on purpose. They will be filled in from real runs.
+From single runs on 2026-12-26. Every agent got its faults on the same calls (5, 7, 10 and 13), so agents that made more calls got more faults. OpenCode found every endpoint but also listed the dev-only packages `pytest` and `httpx` as dependencies, and extra dependencies fail the task. One run per agent shows that each one works through the gateway, not which agent is better.
