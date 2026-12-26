@@ -23,6 +23,8 @@ MAX_SPANS_PER_REQUEST = 100
 # How long a span waits for others to share its request.
 BATCH_WAIT_S = 1.0
 FLUSH_TIMEOUT_S = 3.0
+# How long a report waits for the spans of earlier tool calls.
+REPORT_WAIT_S = 5.0
 
 
 def _storable(text: str) -> str:
@@ -96,6 +98,7 @@ class SpanSender:
         self._in_flight = 0
         self._overflowed = 0
         self._wake = anyio.Event()
+        self._all_sent = anyio.Event()  # replaced each time the queue is emptied
         self._stopping = anyio.Event()
 
     def record(self, run_id: UUID, **call: Any) -> None:
@@ -115,6 +118,14 @@ class SpanSender:
         else:
             self._queue.append((run_id, span))
         self._wake.set()
+
+    async def wait_until_sent(self) -> None:
+        """Wait until no span is queued or being sent, for at most REPORT_WAIT_S."""
+        with anyio.move_on_after(REPORT_WAIT_S):
+            while self._queue or self._in_flight:
+                await self._all_sent.wait()
+            return
+        logger.warning("Submitting a report before all spans were sent")
 
     @asynccontextmanager
     async def run(self) -> AsyncIterator[None]:
@@ -140,6 +151,8 @@ class SpanSender:
             self._wake = anyio.Event()
             while self._queue:
                 await self._send_batch()
+            self._all_sent.set()
+            self._all_sent = anyio.Event()
             self._log_overflow()
 
     async def _send_batch(self) -> None:

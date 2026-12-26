@@ -108,3 +108,9 @@
 - Per-agent random generators derived with SHA-256.
 - Compose, CI and deployment config for the new service.
 - The agent runner becomes an example agent that connects through the gateway like any other agent.
+
+
+
+## Updates
+
+- **2026-12-25 (#34):** The first valid report ends the run, not the first call. An invalid report is returned to the agent with its errors so it can fix it, and the fifth invalid report ends the run as failed. The API accepts the same report twice, so the gateway can retry if the API's answer is lost.

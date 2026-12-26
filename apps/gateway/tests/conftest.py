@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
@@ -15,6 +16,12 @@ from perturvia.faults import FaultPolicy
 from log_masking import log_config
 from main import API_URL_ENV_VAR, HOST, SHUTDOWN_TIMEOUT_S, create_app
 
+REPORT_SCHEMA = {
+    "type": "object",
+    "required": ["summary"],
+    "properties": {"summary": {"type": "string"}},
+}
+
 
 def wait_until(condition: Callable[[], bool], timeout: float = 10) -> None:
     deadline = time.monotonic() + timeout
@@ -23,14 +30,29 @@ def wait_until(condition: Callable[[], bool], timeout: float = 10) -> None:
         time.sleep(0.02)
 
 
+def report_result(
+    *, accepted: bool, status: str, errors: tuple[str, ...] = (), attempts_left: int = 5
+) -> dict:
+    """The API's answer to a report."""
+    return {
+        "accepted": accepted,
+        "errors": list(errors),
+        "attempts_left": attempts_left,
+        "status": status,
+    }
+
+
 class FakeApi:
-    """The two API endpoints the gateway uses, over real HTTP."""
+    """The three API endpoints the gateway uses, over real HTTP."""
 
     def __init__(self) -> None:
         self.runs: dict[str, dict] = {}
         self.connects: list[dict] = []
         self.batches: list[tuple[str, list[dict]]] = []  # accepted: (run id, spans)
         self.rejected_batches = 0
+        self.reports: list[dict] = []
+        self.report_answers: list[tuple[int, dict]] = []  # used in order, then accepted
+        self.requests: list[str] = []  # the path of every answered request, in order
         self.connect_status = 200
         self.connect_delay = 0.0
         self.spans_status = 201
@@ -62,6 +84,11 @@ class FakeApi:
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
     def answer(self, path: str, body: dict) -> tuple[int, dict]:
+        status_and_answer = self._answer(path, body)
+        self.requests.append(path)
+        return status_and_answer
+
+    def _answer(self, path: str, body: dict) -> tuple[int, dict]:
         if path == "/v1/runs/connect":
             self.connects.append(body)
             time.sleep(self.connect_delay)
@@ -69,6 +96,13 @@ class FakeApi:
                 return self.connect_status, {}
             run = self.runs.get(body["token"])
             return (200, run) if run else (404, {"detail": "Run not found"})
+
+        if path == "/v1/runs/report":
+            self.reports.append(body)
+            if self.report_answers:
+                return self.report_answers.pop(0)
+            del self.runs[body["token"]]  # connecting to an ended run is a 404
+            return 200, report_result(accepted=True, status="completed")
 
         prefix, _, rest = path.partition("/v1/traces/")
         run_id, _, suffix = rest.partition("/")
@@ -84,7 +118,15 @@ class FakeApi:
         """Create a run and return its id."""
         run_id = str(uuid4())
         config = {"benchmark": "repo_analysis@1", "faults": asdict(FaultPolicy(**faults))}
-        self.runs[token] = {"id": run_id, "status": "running", "seed": seed, "config": config}
+        self.runs[token] = {
+            "id": run_id,
+            "status": "running",
+            "seed": seed,
+            "config": config,
+            "expires_at": (datetime.now(UTC) + timedelta(hours=24)).isoformat(),
+            "next_sequence": 0,
+            "report_schema": REPORT_SCHEMA,
+        }
         return run_id
 
     def spans(self, run_id: str, count: int) -> list[dict]:

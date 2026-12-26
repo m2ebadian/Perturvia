@@ -50,14 +50,16 @@ def kill_tree(process: psutil.Process) -> None:
 # Claude Code and other current clients use the older initialize handshake, and
 # the SDK's client prefers the newer protocol, so test both.
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-def test_lists_the_upstream_tools_unchanged(gateway, mode):
+def test_lists_the_upstream_tools_plus_submit_report(gateway, mode):
     async def go():
         async with Client(server_params()) as direct:
             expected = await direct.list_tools()
         async with Client(f"{gateway}/mcp/test-run/agent-a", mode=mode) as agent:
             actual = await agent.list_tools()
-        assert {tool.name for tool in actual.tools} == {"list_files", "read_file", "search_text"}
-        assert actual.tools == expected.tools
+        *upstream_tools, submit_report = actual.tools
+        assert {tool.name for tool in upstream_tools} == {"list_files", "read_file", "search_text"}
+        assert upstream_tools == expected.tools
+        assert submit_report.name == "submit_report"
 
     asyncio.run(go())
 

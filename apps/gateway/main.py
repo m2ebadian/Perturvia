@@ -4,6 +4,8 @@ It forwards agents' MCP calls, applies their run's faults, and records each tool
 call as a span.
 """
 
+import json
+import logging
 import math
 import os
 import re
@@ -11,6 +13,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 import anyio
 import httpx2
@@ -26,6 +29,7 @@ from mcp_types import (
     ListToolsResult,
     PaginatedRequestParams,
     TextContent,
+    Tool,
 )
 from perturvia.faults import run_with_fault
 from starlette.applications import Starlette
@@ -35,9 +39,11 @@ from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
 from log_masking import log_config
-from runs import ApiUnavailableError, Run, RunRegistry, UnknownRunError
+from runs import ApiUnavailableError, ReportConflictError, Run, RunRegistry, UnknownRunError
 from spans import SpanSender
 from upstream import Upstream, UpstreamRegistry, UpstreamUnavailableError
+
+logger = logging.getLogger(__name__)
 
 HOST_ENV_VAR = "PERTURVIA_GATEWAY_HOST"
 HOST = "127.0.0.1"
@@ -51,6 +57,10 @@ DEFAULT_CALL_TIMEOUT_S = 30.0
 API_URL_ENV_VAR = "PERTURVIA_API_URL"
 DEFAULT_API_URL = "http://localhost:8000"
 API_TIMEOUT_S = 5.0
+
+SUBMIT_REPORT = "submit_report"
+SUBMIT_REPORT_DESCRIPTION = "Submit your final report. An accepted report ends the run."
+RUN_ENDED_MESSAGE = "This run has ended."
 
 AGENT_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
@@ -159,8 +169,77 @@ async def call_with_faults(
         )
 
 
+def with_submit_report(result: ListToolsResult, run: Run) -> ListToolsResult:
+    """Add the gateway's submit_report to the last page of the upstream's tools."""
+    tools = [tool for tool in result.tools if tool.name != SUBMIT_REPORT]
+    if len(tools) < len(result.tools):
+        logger.warning("Replaced the upstream's own %s tool", SUBMIT_REPORT)
+    if result.next_cursor is None:
+        tools.append(
+            Tool(
+                name=SUBMIT_REPORT,
+                description=SUBMIT_REPORT_DESCRIPTION,
+                input_schema=run.report_schema,
+            )
+        )
+    return result.model_copy(update={"tools": tools})
+
+
+async def submit_report(
+    runs: RunRegistry,
+    run: Run,
+    spans: SpanSender,
+    run_token: str,
+    agent_name: str,
+    report: dict[str, Any],
+) -> CallToolResult:
+    """Send the agent's report to the API and tell the agent what came of it.
+
+    This is not one of the run's tool calls: it uses no sequence number and no
+    random draw, and records no span, so it can't change the run's faults.
+    """
+    try:
+        json.dumps(report, allow_nan=False)
+    except ValueError:
+        return _text_result(
+            "The report was not submitted: it contains a number JSON can't represent, "
+            f"such as Infinity or NaN. Fix the report and call {SUBMIT_REPORT} again. "
+            "This did not use up an attempt.",
+            is_error=True,
+        )
+
+    # The API scores the run when it accepts the report, so it needs the spans first.
+    await spans.wait_until_sent()
+    try:
+        result = await runs.submit_report(run_token, agent_name, report, run.tool_calls)
+    except UnknownRunError:
+        runs.forget(run_token)
+        return _text_result(RUN_ENDED_MESSAGE, is_error=True)
+    except ReportConflictError as exc:
+        runs.forget(run_token)
+        return _text_result(str(exc), is_error=True)
+    except ApiUnavailableError:
+        return _text_result(
+            "Could not reach Perturvia to submit the report. Try again.", is_error=True
+        )
+
+    if result.accepted:
+        runs.forget(run_token)
+        return _text_result("Report accepted. The run is over.", is_error=False)
+
+    if result.attempts_left > 0:
+        next_step = (
+            f"Fix the report and call {SUBMIT_REPORT} again. Attempts left: {result.attempts_left}."
+        )
+    else:
+        runs.forget(run_token)
+        next_step = "No attempts are left. The run has ended as failed."
+    errors = "\n".join(f"- {error}" for error in result.errors)
+    return _text_result(f"The report is not valid:\n{errors}\n{next_step}", is_error=True)
+
+
 def create_mcp_server(runs: RunRegistry, upstreams: UpstreamRegistry, spans: SpanSender) -> Server:
-    """Create the MCP server whose tools are the upstream's tools.
+    """Create the MCP server whose tools are the upstream's tools plus submit_report.
 
     The run token is read from each request's URL, not stored in the session,
     so a session can never be used to reach another run.
@@ -169,22 +248,34 @@ def create_mcp_server(runs: RunRegistry, upstreams: UpstreamRegistry, spans: Spa
     async def list_tools(
         ctx: ServerRequestContext, params: PaginatedRequestParams | None
     ) -> ListToolsResult:
-        upstream = upstreams.get(ctx.request.path_params["run_token"])
+        run_token = ctx.request.path_params["run_token"]
         try:
-            return await upstream.list_tools(cursor=params.cursor if params else None)
+            run = runs.get(run_token)
+        except UnknownRunError as exc:
+            raise MCPError(INTERNAL_ERROR, RUN_ENDED_MESSAGE) from exc
+        upstream = upstreams.get(run_token)
+        try:
+            result = await upstream.list_tools(cursor=params.cursor if params else None)
         except UpstreamUnavailableError as exc:
             # MCP has no tool error for listing, so this is a protocol error.
             raise MCPError(INTERNAL_ERROR, str(exc)) from exc
+        return with_submit_report(result, run)
 
     async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
         run_token = ctx.request.path_params["run_token"]
-        return await call_with_faults(
-            runs.get(run_token),
-            ctx.request.path_params["agent_name"],
-            upstreams.get(run_token),
-            spans,
-            params,
-        )
+        agent_name = ctx.request.path_params["agent_name"]
+        try:
+            run = runs.get(run_token)
+        except UnknownRunError:
+            return _text_result(RUN_ENDED_MESSAGE, is_error=True)
+        if run.has_expired():
+            runs.forget(run_token)
+            return _text_result(RUN_ENDED_MESSAGE, is_error=True)
+
+        if params.name == SUBMIT_REPORT:
+            report = params.arguments or {}
+            return await submit_report(runs, run, spans, run_token, agent_name, report)
+        return await call_with_faults(run, agent_name, upstreams.get(run_token), spans, params)
 
     return Server("perturvia-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
 

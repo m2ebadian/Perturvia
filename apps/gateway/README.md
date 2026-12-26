@@ -16,9 +16,9 @@ http://localhost:8100/mcp/<run-token>/<agent-name>
 
 ## How it works
 
-- The first connection for a run token asks the API for the run's id, seed and faults. The answer is kept until the gateway stops.
+- The first connection for a run token asks the API for the run's id, seed, faults, expiry time and report schema. The answer is kept until the run ends or the gateway stops.
 - That connection also starts one repo-tools process, sandboxed to the benchmark fixture. Every agent on that token shares it.
-- Without a fault, tool lists and results are passed on unchanged, including tool errors.
+- Without a fault, tool results are passed on unchanged, including tool errors. Tool lists only gain `submit_report`.
 - Each agent has its own random generator, seeded from the run's seed and the agent's name. Every tool call uses one draw; listing tools uses none. The fault logic is in `perturvia.faults`.
 - If the process crashes, can't start or takes too long, the agent gets a tool error. Details go to the gateway log.
 - A crashed process is not restarted, because that would hide a real failure during a run. Use another run token or restart the gateway.
@@ -41,7 +41,18 @@ Every tool call becomes one span on the run. Spans are sent to the API in the ba
 
 `fault` is only set if a fault was applied. If a malformed or injection fault was drawn but the real call failed, there was nothing to change, so `fault` is null and the drawn type is in `attributes["perturvia.fault_drawn"]`.
 
-Restarting the gateway during a run restarts its span numbers and fault schedules, and the API then rejects the new spans as duplicates. Create a new run instead.
+Restarting the gateway during a run restarts its fault schedules, so its results can't be compared with other runs. Span numbers continue from the last one the API stored. Create a new run instead.
+
+## Submitting a report
+
+The gateway adds one tool of its own, `submit_report`. Its input schema is the benchmark's report schema.
+
+- It is never faulted, uses no random draw and records no span, so reporting doesn't change a seed's faults.
+- The gateway first waits up to 5 seconds for the spans of earlier tool calls to be sent, then sends the report to the API.
+- An accepted report ends the run. The agent is not told its score.
+- An invalid report is a tool error that lists what is wrong and how many attempts are left. After the last one the run ends as failed.
+- If the API can't be reached, the agent is asked to try again and the run goes on.
+- After a run ends or its token expires, the gateway forgets it. A call that was already on its way gets "This run has ended."; later requests get a 404.
 
 ## Configuration
 

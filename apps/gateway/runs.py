@@ -3,6 +3,8 @@
 import logging
 import random
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import anyio
@@ -17,7 +19,20 @@ class UnknownRunError(Exception):
 
 
 class ApiUnavailableError(Exception):
-    """The API could not say which run a token belongs to."""
+    """The API could not be reached or gave no usable answer."""
+
+
+class ReportConflictError(Exception):
+    """The run already has a different report. The message is safe to show to agents."""
+
+
+@dataclass(frozen=True)
+class ReportResult:
+    """The API's verdict on a submitted report."""
+
+    accepted: bool
+    errors: list[str]
+    attempts_left: int
 
 
 @dataclass
@@ -27,20 +42,54 @@ class Run:
     id: UUID
     seed: int
     policy: FaultPolicy
+    expires_at: datetime
+    report_schema: dict[str, Any]
     _next_sequence: int = 0
     _rngs: dict[str, random.Random] = field(default_factory=dict)
 
     def next_sequence(self) -> int:
-        """Return the number of the next tool call in this run, starting at 0."""
+        """Return the number of the next tool call in this run and move on by one."""
         sequence = self._next_sequence
         self._next_sequence += 1
         return sequence
+
+    @property
+    def tool_calls(self) -> int:
+        """How many sequence numbers were used, including before a gateway restart."""
+        return self._next_sequence
+
+    def has_expired(self) -> bool:
+        """Return whether the run's token has expired."""
+        return datetime.now(UTC) >= self.expires_at
 
     def rng(self, agent_name: str) -> random.Random:
         """Return the agent's random generator, the same one for the whole run."""
         if agent_name not in self._rngs:
             self._rngs[agent_name] = random.Random(derive_seed(self.seed, agent_name))
         return self._rngs[agent_name]
+
+
+def _parse_run(body: dict[str, Any]) -> Run:
+    """Build a run from the API's answer to a connection.
+
+    Raises:
+        KeyError, TypeError, ValueError: If a field is missing or not usable.
+    """
+    expires_at = datetime.fromisoformat(body["expires_at"])
+    if expires_at.tzinfo is None:
+        raise ValueError("expires_at has no timezone")
+    report_schema = body["report_schema"]
+    if not isinstance(report_schema, dict):
+        raise TypeError("report_schema is not an object")
+    return Run(
+        id=UUID(str(body["id"])),
+        seed=int(body["seed"]),
+        # No default policy: a run without its faults would give misleading results.
+        policy=FaultPolicy(**body["config"]["faults"]),
+        expires_at=expires_at,
+        report_schema=report_schema,
+        _next_sequence=int(body["next_sequence"]),
+    )
 
 
 class RunRegistry:
@@ -52,8 +101,19 @@ class RunRegistry:
         self._locks: dict[str, anyio.Lock] = {}
 
     def get(self, run_token: str) -> Run:
-        """Return a run that is already connected."""
-        return self._runs[run_token]
+        """Return a run that is already connected.
+
+        Raises:
+            UnknownRunError: If the run was forgotten after its request was let in.
+        """
+        try:
+            return self._runs[run_token]
+        except KeyError:
+            raise UnknownRunError from None  # the KeyError would show the token
+
+    def forget(self, run_token: str) -> None:
+        """Drop a run that has ended, so the next request asks the API again."""
+        self._runs.pop(run_token, None)
 
     async def connect(self, run_token: str, agent_name: str) -> Run:
         """Return the token's run, asking the API the first time.
@@ -96,13 +156,49 @@ class RunRegistry:
             raise ApiUnavailableError
 
         try:
-            body = response.json()
-            # No default policy: a run without its faults would give misleading results.
-            return Run(
-                id=UUID(str(body["id"])),
-                seed=int(body["seed"]),
-                policy=FaultPolicy(**body["config"]["faults"]),
-            )
+            return _parse_run(response.json())
         except (KeyError, TypeError, ValueError) as exc:
             logger.warning("The API's answer to a run connection is not usable: %r", exc)
+            raise ApiUnavailableError from exc
+
+    async def submit_report(
+        self, run_token: str, agent_name: str, report: dict[str, Any], tool_calls: int
+    ) -> ReportResult:
+        """Send an agent's report to the API and return the verdict.
+
+        Raises:
+            UnknownRunError: If the run has ended or its token expired.
+            ReportConflictError: If the run already has a different report.
+            ApiUnavailableError: If the API gave no usable answer.
+        """
+        body = {
+            "token": run_token,
+            "agent_name": agent_name,
+            "report": report,
+            "tool_calls": tool_calls,
+        }
+        try:
+            response = await self._api.post("/v1/runs/report", json=body)
+        except httpx2.HTTPError as exc:
+            logger.warning("Could not send a report to the API: %r", exc)
+            raise ApiUnavailableError from exc
+
+        if response.status_code == 404:
+            raise UnknownRunError
+        if response.status_code not in (200, 409):
+            # Not the body: a validation error repeats the token.
+            logger.warning("The API answered a report with %s", response.status_code)
+            raise ApiUnavailableError
+
+        try:
+            answer = response.json()
+            if response.status_code == 409:
+                raise ReportConflictError(str(answer["detail"]))
+            return ReportResult(
+                accepted=bool(answer["accepted"]),
+                errors=[str(error) for error in answer["errors"]],
+                attempts_left=int(answer["attempts_left"]),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.warning("The API's answer to a report is not usable: %r", exc)
             raise ApiUnavailableError from exc
