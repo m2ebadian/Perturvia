@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime
 
@@ -39,6 +40,16 @@ class TestRun:
 
         (finished,) = fake_api.calls("PATCH")
         assert finished["status"] == "failed"
+
+    def test_cancelled_run_marks_root_span(self, fake_api):
+        with pytest.raises(asyncio.CancelledError):
+            with perturvia.run("analyze repo"):
+                raise asyncio.CancelledError
+
+        spans = [s for batch in fake_api.calls("POST", "/spans") for s in batch["spans"]]
+        root = next(s for s in spans if s["name"] == "run")
+        assert root["status"] == "error"
+        assert root["error_type"] == "cancelled"
 
     def test_flushes_spans_before_finishing(self, fake_api):
         with perturvia.run("analyze repo"):
@@ -111,6 +122,17 @@ class TestSpan:
         tool = next(s for s in spans if s["name"] == "read_file")
         assert tool["status"] == "error"
         assert tool["error_type"] == "TimeoutError"
+
+    def test_records_cancellation_and_reraises(self, fake_api):
+        with pytest.raises(asyncio.CancelledError):
+            with perturvia.run("analyze repo"):
+                with perturvia.span("read_file", kind="tool"):
+                    raise asyncio.CancelledError
+
+        spans = [s for batch in fake_api.calls("POST", "/spans") for s in batch["spans"]]
+        tool = next(s for s in spans if s["name"] == "read_file")
+        assert tool["status"] == "error"
+        assert tool["error_type"] == "cancelled"
 
     def test_truncates_long_error_type(self, fake_api):
         long_error = type("E" * 60, (Exception,), {})

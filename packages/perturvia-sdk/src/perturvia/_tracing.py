@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -131,6 +132,9 @@ def run(
             token = _active_run.set(current)
             try:
                 yield current
+            except asyncio.CancelledError:
+                mark_error(root, "cancelled")
+                raise
             except Exception as exc:
                 error_type = type(exc).__name__[:_MAX_ERROR_TYPE_LENGTH]
                 root.set_attribute(f"{_PREFIX}error_type", error_type)
@@ -207,6 +211,11 @@ def span(
     with _tracer.start_as_current_span(name, attributes=attributes) as current:
         try:
             yield current
+        except asyncio.CancelledError:
+            # Not an Exception, so OpenTelemetry would leave the span "ok". The
+            # evaluator skips spans with exactly this error type.
+            mark_error(current, "cancelled")
+            raise
         except Exception as exc:
             error_type = type(exc).__name__[:_MAX_ERROR_TYPE_LENGTH]
             current.set_attribute(f"{_PREFIX}error_type", error_type)
