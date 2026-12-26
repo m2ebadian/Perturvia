@@ -76,12 +76,22 @@ def _wrap(
             fault = faults.decide(rng) if faults is not None else None
             # Without faults the default policy is never used: fault is always None.
             policy = faults if faults is not None else FaultPolicy()
-            if fault is not None:
+            if fault in ("error", "timeout", "latency"):
+                # Applied whatever the real call does. Recorded first so that a
+                # cancelled call still has its fault.
                 span.set_attribute("perturvia.fault", _fault_record(fault, policy))
 
             result = await run_with_fault(
                 fault, policy, lambda: _real_call(client, span, tool.name, arguments)
             )
+
+            if fault in ("malformed", "injection"):
+                if result.ok:
+                    span.set_attribute("perturvia.fault", _fault_record(fault, policy))
+                else:
+                    # These only change a successful result, so nothing was applied here.
+                    span.set_attribute("perturvia.fault_drawn", fault)
+
             if result.injected_error is not None:
                 perturvia.mark_error(span, result.injected_error)
             return result.text
