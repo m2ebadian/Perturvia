@@ -38,4 +38,7 @@ def log_config() -> dict[str, Any]:
     config["formatters"]["default"]["()"] = MaskedFormatter
     config["formatters"]["access"]["()"] = MaskedAccessFormatter
     config["root"] = {"handlers": ["default"], "level": "WARNING"}
+    # main.py logs which runs ended. Its logger is "__main__" when run as a script.
+    for name in ("main", "__main__"):
+        config["loggers"][name] = {"level": "INFO"}
     return config

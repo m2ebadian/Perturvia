@@ -1,6 +1,6 @@
 import pytest
 
-from log_masking import mask_tokens
+from log_masking import log_config, mask_tokens
 
 # Shaped like the API's tokens: 43 URL-safe characters.
 TOKEN = "abcdEFGH0123_-ijklMNOP4567qrstUVWX89yz_ABCD"
@@ -17,3 +17,8 @@ TOKEN = "abcdEFGH0123_-ijklMNOP4567qrstUVWX89yz_ABCD"
 )
 def test_mask_tokens(text, masked):
     assert mask_tokens(text) == masked
+
+
+@pytest.mark.parametrize("name", ["main", "__main__"])
+def test_main_logs_info_whether_imported_or_run_as_a_script(name):
+    assert log_config()["loggers"][name] == {"level": "INFO"}

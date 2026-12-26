@@ -183,8 +183,7 @@ class RunRegistry:
         run = self.get(run_token)
         try:
             response = await self._api.post("/v1/runs/status", json={"token": run_token})
-        except Exception as exc:
-            # Any error: raising something unexpected would stop the gateway's checks.
+        except httpx2.HTTPError as exc:
             logger.warning("Could not reach the API to check run %s: %r", run.id, exc)
             raise ApiUnavailableError from exc
 

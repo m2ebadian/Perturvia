@@ -44,7 +44,6 @@ from spans import SpanSender
 from upstream import Upstream, UpstreamRegistry, UpstreamUnavailableError
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.INFO)  # the root logger would hide which runs ended
 
 HOST_ENV_VAR = "PERTURVIA_GATEWAY_HOST"
 HOST = "127.0.0.1"
@@ -201,11 +200,20 @@ def end_run(runs: RunRegistry, upstreams: UpstreamRegistry, run_token: str) -> N
 async def check_run(runs: RunRegistry, upstreams: UpstreamRegistry, run_token: str) -> None:
     """End the run if the API says it is over. Without a clear answer, keep it."""
     try:
+        run = runs.get(run_token)
+    except UnknownRunError:
+        return  # it ended while other runs were being checked
+
+    try:
         is_active = await runs.request_status(run_token) in ACTIVE_STATUSES
     except UnknownRunError:
         is_active = False
     except ApiUnavailableError:
         return  # already logged
+    except Exception:
+        # Any error: raising here would stop the gateway.
+        logger.exception("Could not check run %s", run.id)
+        return
     if not is_active:
         end_run(runs, upstreams, run_token)
 

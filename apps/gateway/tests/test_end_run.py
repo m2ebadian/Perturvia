@@ -237,6 +237,24 @@ class TestRunChecks:
             assert_kept(gateway, api)
             assert upstream_processes() == processes != []
 
+    def test_unexpected_error_is_logged_and_checks_go_on(
+        self, api, run_id, gateway, monkeypatch, caplog
+    ):
+        async def fail(self, run_token):
+            raise RuntimeError("unexpected")
+
+        call(gateway, READ_FILE)
+        processes = process_tree()
+        with monkeypatch.context() as patch:
+            patch.setattr("runs.RunRegistry.request_status", fail)
+            wait_until(lambda: caplog.text.count(f"Could not check run {run_id}") >= 2)
+        assert "Traceback" in caplog.text
+        assert "RuntimeError: unexpected" in caplog.text
+        assert_kept(gateway, api)
+
+        api.runs[TOKEN]["status"] = "no_report"
+        assert_exited(processes)
+
     def test_token_is_only_in_the_request_body(self, api, run_id, gateway, caplog):
         call(gateway, READ_FILE)
         for answer, log_message in [
