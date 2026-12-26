@@ -52,6 +52,25 @@ class TestSpanToPayload:
         assert payload["input_span_ids"] == ["a", "b"]
         assert payload["attributes"] == {"tool.path": "apps/api/main.py"}
 
+    def test_keeps_perturvia_attributes_without_a_top_level_field(self, recorded_spans):
+        tracer, exporter = recorded_spans
+        attributes = {
+            "perturvia.sequence": 1,
+            "perturvia.kind": "tool",
+            "perturvia.agent_name": "researcher",
+            "perturvia.error_type": "tool_error",
+            "perturvia.fault": json.dumps({"type": "latency"}),
+            "perturvia.retry_of_span_id": "a",
+            "perturvia.input_span_ids": ["b"],
+            "perturvia.fault_drawn": "malformed",
+        }
+        with tracer.start_as_current_span("read_file", attributes=attributes):
+            pass
+
+        payload = span_to_payload(finished(exporter)["read_file"])
+
+        assert payload["attributes"] == {"perturvia.fault_drawn": "malformed"}
+
     @pytest.mark.parametrize(
         ("attributes", "field", "expected"),
         [

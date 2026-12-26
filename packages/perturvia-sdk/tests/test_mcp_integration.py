@@ -161,6 +161,20 @@ class TestFaults:
         assert span["error_type"] == "timeout"
         assert span["fault"] == {"type": "timeout", "timeout_ms": 1500}
 
+    def test_cancelled_timeout_still_records_fault(self, fake_api, monkeypatch):
+        async def cancelled_sleep(seconds: float) -> None:
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(asyncio, "sleep", cancelled_sleep)
+        client = FakeClient()
+
+        with pytest.raises(asyncio.CancelledError):
+            call_once(client, FaultPolicy(timeout_rate=1.0, timeout_ms=1500))
+
+        assert client.calls == []
+        (span,) = tool_spans(fake_api)
+        assert span["fault"] == {"type": "timeout", "timeout_ms": 1500}
+
     def test_latency_waits_then_makes_real_call(self, fake_api, sleeps):
         client = FakeClient()
         policy = FaultPolicy(latency_rate=1.0, latency_ms=250)
@@ -196,13 +210,18 @@ class TestFaults:
         assert span["status"] == "ok"
         assert span["fault"] == {"type": "injection"}
 
-    @pytest.mark.parametrize("field", ["malformed_rate", "injection_rate"])
-    def test_tool_error_is_not_damaged(self, fake_api, field):
+    @pytest.mark.parametrize(
+        ("field", "fault_type"),
+        [("malformed_rate", "malformed"), ("injection_rate", "injection")],
+    )
+    def test_tool_error_is_not_damaged(self, fake_api, field, fault_type):
         client = FakeClient(result=text_result("File not found: x.py", is_error=True))
 
         assert call_once(client, FaultPolicy(**{field: 1.0})) == "Error: File not found: x.py"
         (span,) = tool_spans(fake_api)
         assert span["error_type"] == "tool_error"
+        assert span["fault"] is None
+        assert span["attributes"]["perturvia.fault_drawn"] == fault_type
 
     @pytest.mark.parametrize("field", ["malformed_rate", "injection_rate"])
     def test_successful_result_that_looks_like_error_is_still_damaged(self, fake_api, field):

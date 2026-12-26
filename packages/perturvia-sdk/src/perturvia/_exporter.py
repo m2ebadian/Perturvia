@@ -17,6 +17,18 @@ logger = logging.getLogger(__name__)
 _NS_PER_SECOND = 1_000_000_000
 _NS_PER_MS = 1_000_000
 _PREFIX = "perturvia."
+# Sent as top-level span fields, so left out of "attributes".
+_TOP_LEVEL_KEYS = frozenset(
+    {
+        f"{_PREFIX}sequence",
+        f"{_PREFIX}kind",
+        f"{_PREFIX}agent_name",
+        f"{_PREFIX}error_type",
+        f"{_PREFIX}fault",
+        f"{_PREFIX}retry_of_span_id",
+        f"{_PREFIX}input_span_ids",
+    }
+)
 _KINDS = frozenset({"agent", "llm", "tool"})
 _MAX_SPANS_PER_REQUEST = 500
 
@@ -70,7 +82,7 @@ def span_to_payload(span: ReadableSpan) -> dict | None:
         "fault": _parse_fault(attrs.get(f"{_PREFIX}fault")),
         "retry_of_span_id": attrs.get(f"{_PREFIX}retry_of_span_id"),
         "input_span_ids": list(attrs.get(f"{_PREFIX}input_span_ids", [])),
-        "attributes": {k: v for k, v in attrs.items() if not k.startswith(_PREFIX)},
+        "attributes": {k: v for k, v in attrs.items() if k not in _TOP_LEVEL_KEYS},
     }
 
 
