@@ -13,6 +13,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.database.dependencies import get_db
 from main import app
 
+# The sweeper would use the app's own DATABASE_URL, not the test database.
+os.environ["PERTURVIA_SWEEPER_ENABLED"] = "false"
+
 API_DIR = Path(__file__).resolve().parent.parent
 
 

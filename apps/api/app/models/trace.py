@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -26,7 +27,12 @@ class Trace(Base):
             "status IN ('pending', 'running', 'completed', 'failed', 'no_report', 'expired')",
             name="ck_traces_status",
         ),
+        CheckConstraint(
+            "end_reason IN ('report', 'invalid_report', 'inactive', 'token_expired')",
+            name="ck_traces_end_reason",
+        ),
         UniqueConstraint("token_hash", name="uq_traces_token_hash"),
+        Index("ix_traces_status_last_activity_at", "status", "last_activity_at"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("uuidv7()"))
     agent_id: Mapped[UUID | None] = mapped_column(
@@ -51,6 +57,18 @@ class Trace(Base):
     token_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The accepted report.
+    report: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # How many invalid reports were received.
+    report_attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    # Why a gateway run ended. NULL for SDK traces.
+    end_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The last connect or span batch. NULL for SDK traces.
+    last_activity_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Connects to a run that was already running.
+    gateway_restarts: Mapped[int] = mapped_column(server_default=text("0"))
     spans: Mapped[list["Span"]] = relationship(order_by="Span.sequence")
 
 
