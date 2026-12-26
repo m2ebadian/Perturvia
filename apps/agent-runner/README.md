@@ -2,7 +2,7 @@
 
 The reference repo-analyst agent: a LangGraph loop around a local Qwen model in Ollama. It is a plain MCP client of the [gateway](../gateway/README.md) and contains no Perturvia code. The gateway and the API handle the faults, spans, report and scoring.
 
-To test another agent the same way, see [docs/agents.md](../../docs/agents.md).
+To test another agent the same way, see [docs/connecting-agents.md](../../docs/connecting-agents.md).
 
 ## Running it
 

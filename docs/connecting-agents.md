@@ -35,7 +35,7 @@ Replace `<gateway_url>` with your run's URL and `<prompt>` with the prompt above
 
 ### Claude Code
 
-Work in an empty folder outside this repository, so the agent can't find the benchmark's files or answers on disk. Create `mcp.json`:
+Work in an empty folder outside this repository, so the benchmark's files and answers are not in the agent's working folder. Create `mcp.json`:
 
 ```json
 {
