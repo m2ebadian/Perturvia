@@ -58,6 +58,10 @@ API_URL_ENV_VAR = "PERTURVIA_API_URL"
 DEFAULT_API_URL = "http://localhost:8000"
 API_TIMEOUT_S = 5.0
 
+# How often to ask the API whether the connected runs are still going.
+RUN_CHECK_INTERVAL_S = 60
+ACTIVE_STATUSES = ("pending", "running")
+
 SUBMIT_REPORT = "submit_report"
 SUBMIT_REPORT_DESCRIPTION = "Submit your final report. An accepted report ends the run."
 RUN_ENDED_MESSAGE = "This run has ended."
@@ -185,8 +189,57 @@ def with_submit_report(result: ListToolsResult, run: Run) -> ListToolsResult:
     return result.model_copy(update={"tools": tools})
 
 
+def end_run(runs: RunRegistry, upstreams: UpstreamRegistry, run_token: str) -> None:
+    """Forget a run that has ended and stop its repo-tools process."""
+    run = runs.forget(run_token)
+    upstreams.stop(run_token)
+    if run is not None:
+        logger.info("Run %s ended", run.id)
+
+
+async def check_run(runs: RunRegistry, upstreams: UpstreamRegistry, run_token: str) -> None:
+    """End the run if the API says it is over. Without a clear answer, keep it."""
+    try:
+        run = runs.get(run_token)
+    except UnknownRunError:
+        return  # it ended while other runs were being checked
+
+    try:
+        is_active = await runs.request_status(run_token) in ACTIVE_STATUSES
+    except UnknownRunError:
+        is_active = False
+    except ApiUnavailableError:
+        return  # already logged
+    except Exception:
+        # Any error: raising here would stop the gateway.
+        logger.exception("Could not check run %s", run.id)
+        return
+    if not is_active:
+        end_run(runs, upstreams, run_token)
+
+
+async def check_runs(runs: RunRegistry, upstreams: UpstreamRegistry) -> None:
+    """Keep checking the connected runs, because the API can end a run by itself."""
+    while True:
+        await anyio.sleep(RUN_CHECK_INTERVAL_S)
+        for run_token in runs.tokens():
+            await check_run(runs, upstreams, run_token)
+
+
+@asynccontextmanager
+async def run_checker(runs: RunRegistry, upstreams: UpstreamRegistry) -> AsyncIterator[None]:
+    """Check the runs in the background until exit."""
+    async with anyio.create_task_group() as task_group:
+        task_group.start_soon(check_runs, runs, upstreams)
+        try:
+            yield
+        finally:
+            task_group.cancel_scope.cancel()
+
+
 async def submit_report(
     runs: RunRegistry,
+    upstreams: UpstreamRegistry,
     run: Run,
     spans: SpanSender,
     run_token: str,
@@ -213,10 +266,10 @@ async def submit_report(
     try:
         result = await runs.submit_report(run_token, agent_name, report, run.tool_calls)
     except UnknownRunError:
-        runs.forget(run_token)
+        end_run(runs, upstreams, run_token)
         return _text_result(RUN_ENDED_MESSAGE, is_error=True)
     except ReportConflictError as exc:
-        runs.forget(run_token)
+        end_run(runs, upstreams, run_token)
         return _text_result(str(exc), is_error=True)
     except ApiUnavailableError:
         return _text_result(
@@ -224,7 +277,7 @@ async def submit_report(
         )
 
     if result.accepted:
-        runs.forget(run_token)
+        end_run(runs, upstreams, run_token)
         return _text_result("Report accepted. The run is over.", is_error=False)
 
     if result.attempts_left > 0:
@@ -232,7 +285,7 @@ async def submit_report(
             f"Fix the report and call {SUBMIT_REPORT} again. Attempts left: {result.attempts_left}."
         )
     else:
-        runs.forget(run_token)
+        end_run(runs, upstreams, run_token)
         next_step = "No attempts are left. The run has ended as failed."
     errors = "\n".join(f"- {error}" for error in result.errors)
     return _text_result(f"The report is not valid:\n{errors}\n{next_step}", is_error=True)
@@ -269,12 +322,12 @@ def create_mcp_server(runs: RunRegistry, upstreams: UpstreamRegistry, spans: Spa
         except UnknownRunError:
             return _text_result(RUN_ENDED_MESSAGE, is_error=True)
         if run.has_expired():
-            runs.forget(run_token)
+            end_run(runs, upstreams, run_token)
             return _text_result(RUN_ENDED_MESSAGE, is_error=True)
 
         if params.name == SUBMIT_REPORT:
             report = params.arguments or {}
-            return await submit_report(runs, run, spans, run_token, agent_name, report)
+            return await submit_report(runs, upstreams, run, spans, run_token, agent_name, report)
         return await call_with_faults(run, agent_name, upstreams.get(run_token), spans, params)
 
     return Server("perturvia-gateway", on_list_tools=list_tools, on_call_tool=call_tool)
@@ -323,8 +376,10 @@ class AgentEndpoint:
 
         async def start_upstream_then_send(message: Message) -> None:
             # Start the process once a request is accepted, so requests the MCP
-            # layer rejects (such as a malformed body) don't start one.
-            if message["type"] == "http.response.start" and message["status"] < 400:
+            # layer rejects (such as a malformed body) don't start one. The request
+            # may have ended the run, which must not start a new process either.
+            accepted = message["type"] == "http.response.start" and message["status"] < 400
+            if accepted and self._runs.is_connected(path_params["run_token"]):
                 self._upstreams.get(path_params["run_token"])
             await send(message)
 
@@ -345,7 +400,13 @@ def create_app() -> Starlette:
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         # Closed in reverse order: sessions first, so no agent is still calling a
         # stopped upstream, and spans after both, so the last calls are flushed.
-        async with api, spans.run(), upstreams.run(), sessions.run():
+        async with (
+            api,
+            spans.run(),
+            upstreams.run(),
+            run_checker(runs, upstreams),
+            sessions.run(),
+        ):
             yield
 
     route = Route("/mcp/{run_token}/{agent_name}", AgentEndpoint(runs, upstreams, sessions))

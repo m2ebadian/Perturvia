@@ -22,6 +22,8 @@ http://localhost:8100/mcp/<run-token>/<agent-name>
 - Each agent has its own random generator, seeded from the run's seed and the agent's name. Every tool call uses one draw; listing tools uses none. The fault logic is in `perturvia.faults`.
 - If the process crashes, can't start or takes too long, the agent gets a tool error. Details go to the gateway log.
 - A crashed process is not restarted, because that would hide a real failure during a run. Use another run token or restart the gateway.
+- A run's process is stopped when the run ends. Every 60 seconds the gateway asks the API for the status of each run it holds, so this includes runs the API ended, such as inactive ones. If the API can't be reached, the run is kept and checked again next time.
+- A call still in progress when its run ends gets a tool error.
 - All processes are stopped when the gateway shuts down.
 - Run tokens are cut to their first 4 characters in the logs.
 
@@ -52,7 +54,7 @@ The gateway adds one tool of its own, `submit_report`. Its input schema is the b
 - An accepted report ends the run. The agent is not told its score.
 - An invalid report is a tool error that lists what is wrong and how many attempts are left. After the last one the run ends as failed.
 - If the API can't be reached, the agent is asked to try again and the run goes on.
-- After a run ends or its token expires, the gateway forgets it. A call that was already on its way gets "This run has ended."; later requests get a 404.
+- After a run ends or its token expires, the gateway forgets it and stops its repo-tools process. A call that was already on its way gets "This run has ended."; later requests get a 404.
 
 ## Configuration
 
@@ -73,9 +75,11 @@ The API must be running too. From another terminal, create a run and connect Cla
 
 ```bash
 curl -X POST http://localhost:8000/v1/runs -H "Content-Type: application/json" \
-  -d '{"benchmark": "repo_analysis@1", "faults": {"error_rate": 0.2}}'
+  -d '{"benchmark": "repo_analysis@2", "faults": {"error_rate": 0.2}}'
 claude mcp add --transport http perturvia-test <gateway_url>claude
 ```
+
+The `gateway_url` ends with a slash. The `claude` after it is the agent's name.
 
 ## Running in Docker
 
