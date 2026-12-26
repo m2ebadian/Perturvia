@@ -5,10 +5,12 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 API_DIR = Path(__file__).resolve().parent.parent
 BEFORE_RUNS = "ffd3af9f5dbc"
 RUNS = "b4c1d7e20f36"
+REPORTS = "6b6427ab4f6e"
 
 STARTED_AT = datetime(2026, 11, 11, 21, 0, tzinfo=UTC)
 CREATED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -42,7 +44,7 @@ def read_traces(engine, columns):
 
 
 def table_definition(engine):
-    """Columns and constraints of traces, to compare schemas."""
+    """Columns, constraints and indexes of traces, to compare schemas."""
     with engine.connect() as connection:
         columns = connection.execute(
             text(
@@ -56,7 +58,10 @@ def table_definition(engine):
                 " WHERE conrelid = 'traces'::regclass ORDER BY 1"
             )
         ).all()
-    return columns, constraints
+        indexes = connection.execute(
+            text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'traces' ORDER BY 1")
+        ).all()
+    return columns, constraints, indexes
 
 
 def test_upgrade_keeps_rows_and_backfills_created_at(db_engine, migrate):
@@ -101,6 +106,27 @@ def test_downgrade_restores_the_previous_schema(db_engine, migrate):
     migrate("downgrade", BEFORE_RUNS)
 
     assert table_definition(db_engine) == original
+
+
+def test_report_columns_upgrade_and_downgrade_keep_rows(db_engine, migrate):
+    migrate("downgrade", RUNS)
+    original = table_definition(db_engine)
+    insert_trace(db_engine, task="sdk", status="completed", started_at=STARTED_AT)
+
+    migrate("upgrade", REPORTS)
+
+    columns = "report, report_attempts, end_reason, last_activity_at, gateway_restarts"
+    assert read_traces(db_engine, columns) == {"sdk": (None, 0, None, None, 0)}
+
+    migrate("downgrade", RUNS)
+
+    assert table_definition(db_engine) == original
+    assert read_traces(db_engine, "status, started_at") == {"sdk": ("completed", STARTED_AT)}
+
+
+def test_unknown_end_reason_is_rejected(db_engine, migrate):
+    with pytest.raises(IntegrityError, match="ck_traces_end_reason"):
+        insert_trace(db_engine, task="run", status="failed", end_reason="bored")
 
 
 def test_models_match_migrations(migrate):

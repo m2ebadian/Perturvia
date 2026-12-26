@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 TraceStatus = Literal["pending", "running", "completed", "failed", "no_report", "expired"]
+EndReason = Literal["report", "invalid_report", "inactive", "token_expired"]
 SpanKind = Literal["agent", "llm", "tool"]
 SpanStatus = Literal["ok", "error"]
 
@@ -50,6 +51,8 @@ class TraceRead(BaseModel):
     trial_number: int | None
     final_output: str | None
     outcome: dict[str, Any] | None
+    report: dict[str, Any] | None
+    end_reason: EndReason | None
     started_at: datetime | None
     ended_at: datetime | None
 
