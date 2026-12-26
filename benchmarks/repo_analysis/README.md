@@ -15,20 +15,12 @@ The agent analyzes `fixture/`, a small fictional FastAPI app ("Bookshelf"). The 
 - **test_framework**: `pytest`.
 - **key_files**: the files a correct analysis must read, relative to `fixture/`.
 
-Evaluation logic is not written yet.
+The API scores each run when its report is accepted, using `score_report` from the SDK (`perturvia.benchmarks.repo_analysis`).
 
 ## Running it with any agent
 
-1. Start the repo-tools MCP server (`apps/mcp-server`) with its workspace set to the fixture:
-
-   ```bash
-   export PERTURVIA_WORKSPACE_ROOT=/path/to/Perturvia/benchmarks/repo_analysis/fixture
-   # PowerShell: $env:PERTURVIA_WORKSPACE_ROOT = "A:\path\to\Perturvia\benchmarks\repo_analysis\fixture"
-   ```
-
-2. Give the agent the `task` string from `benchmark.json` as its prompt.
-3. Compare its answer against `ground_truth`.
+Agents connect through the gateway, which gives them read-only tools for the fixture. Create a run, point the agent at its gateway URL, and give it the `task` as its prompt. See [docs/connecting-agents.md](../../docs/connecting-agents.md) for the steps and working configs.
 
 The benchmark depends on no agent's code. `benchmark.json` is plain JSON, so agents in any language can load it.
 
-The reference agent in `apps/agent-runner` already does steps 1 and 2: `uv run main.py` reads the task from this file and analyzes the fixture by default.
+The reference agent in `apps/agent-runner` connects the same way.

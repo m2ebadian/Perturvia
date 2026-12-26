@@ -41,4 +41,4 @@ Symlink tests are skipped on Windows unless Developer Mode is enabled; CI runs t
 
 ## Tracing and fault injection
 
-This server has no tracing or fault injection of its own. Agents trace its tools, and can inject faults into them, with the Perturvia SDK's `perturvia.integrations.mcp.traced_tools`. See `apps/agent-runner` for an example.
+This server has no tracing or fault injection of its own. The [gateway](../gateway/README.md) starts it, records every tool call and injects the faults. To run an agent against these tools, see [docs/connecting-agents.md](../../docs/connecting-agents.md).

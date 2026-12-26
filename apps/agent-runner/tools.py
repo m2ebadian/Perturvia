@@ -1,26 +1,38 @@
-"""Start parameters for the repo-tools MCP server the agent uses."""
+"""Load an MCP server's tools as LangChain tools."""
 
-import os
-from pathlib import Path
+from typing import Any
 
-from mcp import StdioServerParameters
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MCP_SERVER_DIR = REPO_ROOT / "apps" / "mcp-server"
-WORKSPACE_ROOT_ENV_VAR = "PERTURVIA_WORKSPACE_ROOT"
+from langchain_core.tools import BaseTool, StructuredTool
+from mcp import Client
+from mcp.types import CallToolResult, Tool
 
 
-def server_params(workspace_root: str | Path | None = None) -> StdioServerParameters:
-    """Parameters for starting the repo-tools MCP server over stdio.
+async def load_tools(client: Client) -> list[BaseTool]:
+    """Return every tool the MCP server offers, from all pages of its list."""
+    tools: list[BaseTool] = []
+    cursor: str | None = None
+    while True:
+        page = await client.list_tools(cursor=cursor)
+        tools.extend(_to_langchain_tool(client, tool) for tool in page.tools)
+        cursor = page.next_cursor
+        if cursor is None:
+            return tools
 
-    The workspace is the repository the agent may read: the argument, then
-    PERTURVIA_WORKSPACE_ROOT, then this repository. The server refuses to start
-    without it.
-    """
-    root = workspace_root or os.getenv(WORKSPACE_ROOT_ENV_VAR) or REPO_ROOT
-    return StdioServerParameters(
-        command="uv",
-        args=["run", "main.py"],
-        cwd=MCP_SERVER_DIR,
-        env={WORKSPACE_ROOT_ENV_VAR: str(Path(root).resolve())},
+
+def _to_langchain_tool(client: Client, tool: Tool) -> BaseTool:
+    async def call(**arguments: Any) -> str:
+        result = await client.call_tool(tool.name, arguments)
+        text = _result_text(result)
+        # Returned instead of raised, so the model can read the error and recover.
+        return f"Error: {text}" if result.is_error else text
+
+    return StructuredTool.from_function(
+        coroutine=call,
+        name=tool.name,
+        description=tool.description or "",
+        args_schema=tool.input_schema,
     )
+
+
+def _result_text(result: CallToolResult) -> str:
+    return "\n".join(block.text for block in result.content if block.type == "text")
