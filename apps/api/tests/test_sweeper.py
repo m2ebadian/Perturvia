@@ -126,6 +126,30 @@ def test_api_starts_the_sweeper_only_when_enabled(monkeypatch, setting, started)
     assert limits == ([timedelta(seconds=30)] if started else [])
 
 
+def test_shutdown_waits_for_the_sweeper(monkeypatch):
+    events = []
+
+    async def sweep_until_cancelled(limit):
+        events.append("started")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0.05)
+            events.append("stopped")
+
+    monkeypatch.setattr(main, "run_sweeper", sweep_until_cancelled)
+    monkeypatch.setenv("PERTURVIA_SWEEPER_ENABLED", "true")
+
+    async def run_lifespan():
+        async with main.lifespan(main.app):
+            await asyncio.sleep(0)
+        events.append("shut down")
+
+    asyncio.run(run_lifespan())
+
+    assert events == ["started", "stopped", "shut down"]
+
+
 def test_settings_have_defaults(monkeypatch):
     monkeypatch.delenv("PERTURVIA_SWEEPER_ENABLED")
     monkeypatch.delenv("PERTURVIA_INACTIVE_AFTER_S", raising=False)
