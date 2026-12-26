@@ -15,7 +15,7 @@ The agent analyzes `fixture/`, a small fictional FastAPI app ("Bookshelf"). The 
 - **test_framework**: `pytest`.
 - **key_files**: the files a correct analysis must read, relative to `fixture/`.
 
-Evaluation logic is not written yet.
+The API scores each run when its report is accepted, using `score_report` from the SDK (`perturvia.benchmarks.repo_analysis`).
 
 ## Running it with any agent
 
