@@ -40,6 +40,14 @@ class RunConnected(BaseModel):
     report_schema: dict[str, Any]
 
 
+class RunStatusCheck(BaseModel):
+    token: str
+
+
+class RunStatus(BaseModel):
+    status: TraceStatus
+
+
 class RunReport(BaseModel):
     token: str
     agent_name: AgentName

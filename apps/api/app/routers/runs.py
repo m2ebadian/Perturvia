@@ -2,8 +2,8 @@ import logging
 import os
 import secrets
 from dataclasses import asdict
-from datetime import datetime, timedelta
-from typing import Annotated, Any
+from datetime import timedelta
+from typing import Annotated, Any, NoReturn
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,6 +22,8 @@ from app.schemas.run import (
     RunCreate,
     RunCreated,
     RunReport,
+    RunStatus,
+    RunStatusCheck,
 )
 from app.scoring import score_run
 from app.strict_json import StrictJSONRoute
@@ -78,30 +80,34 @@ def create_run(run: RunCreate, db: Annotated[Session, Depends(get_db)]):
     )
 
 
-def _rejection_reason(
-    trace: Trace | None, now: datetime, allowed_statuses: tuple[str, ...]
-) -> str | None:
-    """Return why this run can't be used, or None if it can."""
+def _refuse(token: str, reason: str) -> NoReturn:
+    """Log why a run request is refused and raise a 404."""
+    logger.warning("Refused run request, token %s: %s", mask_token(token), reason)
+    # The same answer every time, so callers can't probe which tokens exist.
+    raise HTTPException(status_code=404, detail="Run not found")
+
+
+def _find_run(db: Session, token: str, lock: bool = False) -> Trace:
+    """Return the token's run, or raise a 404 if the token is unknown or expired."""
+    query = select(Trace).where(Trace.token_hash == hash_token(token))
+    if lock:
+        query = query.with_for_update()
+    trace = db.scalar(query)
     if trace is None:
-        return "unknown token"
-    if trace.status not in allowed_statuses:
-        return f"run is {trace.status}"
+        _refuse(token, "unknown token")
+    now = db.execute(select(func.now())).scalar_one()
     if trace.token_expires_at is None or trace.token_expires_at <= now:
-        return "token expired"
-    if trace.config.get("benchmark") not in BENCHMARKS:
-        return "benchmark is no longer available"
-    return None
+        _refuse(token, "token expired")
+    return trace
 
 
 def _lock_run(db: Session, token: str, allowed_statuses: tuple[str, ...]) -> Trace:
-    """Return the token's run with its row locked, or raise a 404."""
-    trace = db.scalar(select(Trace).where(Trace.token_hash == hash_token(token)).with_for_update())
-    now = db.execute(select(func.now())).scalar_one()
-    reason = _rejection_reason(trace, now, allowed_statuses)
-    if reason is not None:
-        logger.warning("Refused run request, token %s: %s", mask_token(token), reason)
-        # The same answer every time, so callers can't probe which tokens exist.
-        raise HTTPException(status_code=404, detail="Run not found")
+    """Return the token's run with its row locked, or raise a 404 if it can't be used."""
+    trace = _find_run(db, token, lock=True)
+    if trace.status not in allowed_statuses:
+        _refuse(token, f"run is {trace.status}")
+    if trace.config.get("benchmark") not in BENCHMARKS:
+        _refuse(token, "benchmark is no longer available")
     return trace
 
 
@@ -136,6 +142,14 @@ def connect_run(body: RunConnect, db: Annotated[Session, Depends(get_db)]):
         next_sequence=next_sequence,
         report_schema=BENCHMARKS[trace.config["benchmark"]].report_schema,
     )
+
+
+@router.post("/status", response_model=RunStatus)
+def get_run_status(body: RunStatusCheck, db: Annotated[Session, Depends(get_db)]):
+    # Must stay read-only: if a check counted as activity, the gateway's checks
+    # would keep every run alive and the sweeper would never end one.
+    trace = _find_run(db, body.token)
+    return RunStatus(status=trace.status)
 
 
 def _format_error(error: ValidationError) -> str:

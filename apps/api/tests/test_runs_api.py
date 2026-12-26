@@ -66,6 +66,10 @@ def post_spans(client, run, sequences):
     return client.post(f"/v1/traces/{run['id']}/spans", json={"spans": spans})
 
 
+def check_status(client, token):
+    return client.post("/v1/runs/status", json={"token": token})
+
+
 def submit(client, token, report=VALID_REPORT, tool_calls=0):
     return client.post(
         "/v1/runs/report",
@@ -311,6 +315,58 @@ class TestConnectRun:
         update_run(run, config={"benchmark": "repo_analysis@1", "faults": {}})
 
         assert connect(client, token_of(run)).status_code == 404
+
+
+class TestRunStatus:
+    def test_running_run(self, client):
+        run = start_run(client)
+
+        response = check_status(client, token_of(run))
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "running"}
+
+    def test_pending_run_stays_pending(self, client, stored):
+        run = create_run(client)
+
+        response = check_status(client, token_of(run))
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "pending"}
+        assert stored(run).status == "pending"
+        assert stored(run).started_at is None
+
+    @pytest.mark.parametrize("status", ["completed", "failed", "no_report"])
+    def test_ended_run_returns_its_status(self, client, update_run, status):
+        run = start_run(client)
+        update_run(run, status=status)
+
+        response = check_status(client, token_of(run))
+
+        assert response.status_code == 200
+        assert response.json() == {"status": status}
+
+    def test_refusals_are_identical(self, client, update_run):
+        expired = start_run(client)
+        update_run(expired, token_expires_at=func.now())
+
+        responses = [check_status(client, token) for token in ("unknown", token_of(expired))]
+
+        assert {r.status_code for r in responses} == {404}
+        assert {r.content for r in responses} == {b'{"detail":"Run not found"}'}
+
+    def test_check_changes_nothing(self, client, stored):
+        run = start_run(client)
+        before = stored(run)
+
+        assert check_status(client, token_of(run)).status_code == 200
+
+        after = stored(run)
+        for column in Trace.__table__.columns:
+            assert getattr(after, column.key) == getattr(before, column.key), column.key
+
+    def test_requires_token(self, client):
+        assert client.post("/v1/runs/status", json={}).status_code == 422
 
 
 class TestSpansOfRuns:
