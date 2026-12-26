@@ -75,9 +75,11 @@ The API must be running too. From another terminal, create a run and connect Cla
 
 ```bash
 curl -X POST http://localhost:8000/v1/runs -H "Content-Type: application/json" \
-  -d '{"benchmark": "repo_analysis@1", "faults": {"error_rate": 0.2}}'
+  -d '{"benchmark": "repo_analysis@2", "faults": {"error_rate": 0.2}}'
 claude mcp add --transport http perturvia-test <gateway_url>claude
 ```
+
+The `gateway_url` ends with a slash. The `claude` after it is the agent's name.
 
 ## Running in Docker
 
