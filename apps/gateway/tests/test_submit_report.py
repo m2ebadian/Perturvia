@@ -247,8 +247,8 @@ def test_report_is_sent_after_earlier_spans(gateway, api, run_id):
     api.spans_delay = 0.5
     *_, result = call(gateway, READ_FILE, READ_FILE, SUBMIT)
     assert text(result) == ACCEPTED
+    api.spans(run_id, 2)  # wait for them, or late spans would go unnoticed
     assert api.requests[-1] == "/v1/runs/report"
-    assert len(api.spans(run_id, 2)) == 2
 
 
 def test_report_does_not_wait_forever_for_spans(api, run_id, monkeypatch, capsys):
