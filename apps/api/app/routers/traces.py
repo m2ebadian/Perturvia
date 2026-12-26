@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -53,6 +53,15 @@ def create_trace(trace: TraceCreate, db: Annotated[Session, Depends(get_db)]):
 
 @router.post("/{trace_id}/spans", response_model=SpanBatchResult, status_code=201)
 def ingest_spans(trace_id: UUID, batch: SpanBatch, db: Annotated[Session, Depends(get_db)]):
+    # Locked so that a gateway run can't end while its spans are being stored.
+    trace = db.get(Trace, trace_id, with_for_update=True)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    if trace.token_hash is not None:
+        if trace.status != "running":
+            raise HTTPException(status_code=409, detail="Run has ended")
+        trace.last_activity_at = func.now()
+
     rows = [{**span.model_dump(), "trace_id": trace_id} for span in batch.spans]
     stmt = (
         insert(Span).values(rows).on_conflict_do_nothing(index_elements=["id"]).returning(Span.id)
@@ -63,10 +72,7 @@ def ingest_spans(trace_id: UUID, batch: SpanBatch, db: Annotated[Session, Depend
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        constraint = _constraint_name(exc)
-        if constraint == "fk_spans_trace_id_traces":
-            raise HTTPException(status_code=404, detail="Trace not found") from exc
-        if constraint == "uq_spans_trace_id_sequence":
+        if _constraint_name(exc) == "uq_spans_trace_id_sequence":
             raise HTTPException(status_code=409, detail="Duplicate span sequence") from exc
         raise
 
@@ -78,6 +84,8 @@ def finish_trace(trace_id: UUID, update: TraceUpdate, db: Annotated[Session, Dep
     trace = db.get(Trace, trace_id, with_for_update=True)
     if trace is None:
         raise HTTPException(status_code=404, detail="Trace not found")
+    if trace.status == "pending":
+        raise HTTPException(status_code=409, detail="Run has not started")
     if trace.status != "running":
         raise HTTPException(status_code=409, detail="Trace is already finished")
 

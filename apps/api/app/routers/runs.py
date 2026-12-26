@@ -2,18 +2,28 @@ import logging
 import os
 import secrets
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from datetime import datetime, timedelta
+from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from jsonschema import Draft202012Validator, ValidationError
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.benchmarks import load_benchmarks
+from app.benchmarks import Benchmark, load_benchmarks
 from app.database.dependencies import get_db
-from app.models.trace import Trace
+from app.models.trace import Span, Trace
 from app.run_tokens import generate_token, hash_token, mask_token
-from app.schemas.run import RunConnect, RunConnected, RunCreate, RunCreated
+from app.schemas.run import (
+    ReportResult,
+    RunConnect,
+    RunConnected,
+    RunCreate,
+    RunCreated,
+    RunReport,
+)
+from app.scoring import score_run
 from app.strict_json import StrictJSONRoute
 
 logger = logging.getLogger(__name__)
@@ -24,6 +34,10 @@ GATEWAY_URL_ENV_VAR = "PERTURVIA_GATEWAY_PUBLIC_URL"
 DEFAULT_GATEWAY_URL = "http://localhost:8100"
 
 TOKEN_LIFETIME = timedelta(hours=24)
+
+MAX_INVALID_REPORTS = 5
+MAX_REPORT_ERRORS = 10
+MAX_ERROR_LENGTH = 200
 
 # Loaded at import so an image built without the benchmarks fails at startup.
 BENCHMARKS = load_benchmarks()
@@ -42,16 +56,14 @@ def create_run(run: RunCreate, db: Annotated[Session, Depends(get_db)]):
         raise HTTPException(status_code=422, detail="Unknown benchmark")
 
     token = generate_token()
-    now = datetime.now(UTC)
     trace = Trace(
         task=benchmark.task,
         status="pending",
         seed=secrets.randbelow(2**53) if run.seed is None else run.seed,
         # Every fault setting is stored, so new SDK defaults never change old runs.
         config={"benchmark": benchmark.id, "faults": asdict(run.faults)},
-        created_at=now,
         token_hash=hash_token(token),
-        token_expires_at=now + TOKEN_LIFETIME,
+        token_expires_at=func.now() + TOKEN_LIFETIME,
     )
     db.add(trace)
     db.commit()
@@ -66,33 +78,149 @@ def create_run(run: RunCreate, db: Annotated[Session, Depends(get_db)]):
     )
 
 
-def _rejection_reason(trace: Trace | None, now: datetime) -> str | None:
-    """Return why an agent can't connect to this run, or None if it can."""
+def _rejection_reason(
+    trace: Trace | None, now: datetime, allowed_statuses: tuple[str, ...]
+) -> str | None:
+    """Return why this run can't be used, or None if it can."""
     if trace is None:
         return "unknown token"
-    if trace.status not in ("pending", "running"):
+    if trace.status not in allowed_statuses:
         return f"run is {trace.status}"
     if trace.token_expires_at is None or trace.token_expires_at <= now:
         return "token expired"
+    if trace.config.get("benchmark") not in BENCHMARKS:
+        return "benchmark is no longer available"
     return None
+
+
+def _lock_run(db: Session, token: str, allowed_statuses: tuple[str, ...]) -> Trace:
+    """Return the token's run with its row locked, or raise a 404."""
+    trace = db.scalar(select(Trace).where(Trace.token_hash == hash_token(token)).with_for_update())
+    now = db.execute(select(func.now())).scalar_one()
+    reason = _rejection_reason(trace, now, allowed_statuses)
+    if reason is not None:
+        logger.warning("Refused run request, token %s: %s", mask_token(token), reason)
+        # The same answer every time, so callers can't probe which tokens exist.
+        raise HTTPException(status_code=404, detail="Run not found")
+    return trace
+
+
+def _next_sequence(db: Session, trace: Trace) -> int:
+    """Return the sequence number after the highest stored one, or 0 without spans."""
+    highest = db.scalar(select(func.max(Span.sequence)).where(Span.trace_id == trace.id))
+    return 0 if highest is None else highest + 1
 
 
 @router.post("/connect", response_model=RunConnected)
 def connect_run(body: RunConnect, db: Annotated[Session, Depends(get_db)]):
     # Locked so that two agents connecting at once can't both set started_at.
-    trace = db.scalar(
-        select(Trace).where(Trace.token_hash == hash_token(body.token)).with_for_update()
-    )
-    now = datetime.now(UTC)
-    reason = _rejection_reason(trace, now)
-    if reason is not None:
-        logger.warning("Refused run connection, token %s: %s", mask_token(body.token), reason)
-        # The same answer every time, so callers can't probe which tokens exist.
-        raise HTTPException(status_code=404, detail="Run not found")
+    trace = _lock_run(db, body.token, allowed_statuses=("pending", "running"))
 
     if trace.status == "pending":
         trace.status = "running"
-        trace.started_at = now
+        trace.started_at = func.now()
+    else:
+        # The gateway connects once per run, so it has restarted.
+        trace.gateway_restarts += 1
+        logger.warning("Gateway reconnected to run %s, its fault draws started over", trace.id)
+    trace.last_activity_at = func.now()
+    next_sequence = _next_sequence(db, trace)
     db.commit()
 
-    return RunConnected(id=trace.id, status=trace.status, seed=trace.seed, config=trace.config)
+    return RunConnected(
+        id=trace.id,
+        status=trace.status,
+        seed=trace.seed,
+        config=trace.config,
+        expires_at=trace.token_expires_at,
+        next_sequence=next_sequence,
+        report_schema=BENCHMARKS[trace.config["benchmark"]].report_schema,
+    )
+
+
+def _format_error(error: ValidationError) -> str:
+    """Return ``path: message``, cut in the middle if it is too long.
+
+    jsonschema puts the rejected value first and the reason last, so cutting the
+    end would hide the reason.
+    """
+    text = f"{error.json_path}: {error.message}"
+    if len(text) <= MAX_ERROR_LENGTH:
+        return text
+    marker = " ... "
+    kept = (MAX_ERROR_LENGTH - len(marker)) // 2
+    return f"{text[:kept]}{marker}{text[-kept:]}"
+
+
+def _has_unstorable_text(value: Any) -> bool:
+    """Whether any string has a character that PostgreSQL's JSONB rejects."""
+    if isinstance(value, str):
+        return any(char == "\0" or "\ud800" <= char <= "\udfff" for char in value)
+    if isinstance(value, dict):
+        return any(_has_unstorable_text(item) for pair in value.items() for item in pair)
+    if isinstance(value, list):
+        return any(_has_unstorable_text(item) for item in value)
+    return False
+
+
+def _report_errors(report: dict[str, Any], schema: dict[str, Any]) -> list[str]:
+    """Return what is wrong with a report, for the agent to fix. Empty if it is valid."""
+    errors = sorted(Draft202012Validator(schema).iter_errors(report), key=lambda e: e.path)
+    if errors:
+        return [_format_error(error) for error in errors[:MAX_REPORT_ERRORS]]
+    if _has_unstorable_text(report):
+        return ["$: text must not contain null characters or unpaired surrogates"]
+    return []
+
+
+def _store_outcome(db: Session, run_id: UUID, benchmark: Benchmark, tool_calls: int) -> None:
+    """Score a completed run. A failure is only logged, because the report is already stored."""
+    try:
+        trace = db.get_one(Trace, run_id)
+        trace.outcome = score_run(trace, benchmark, tool_calls)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Scoring run %s failed", run_id)
+
+
+@router.post("/report", response_model=ReportResult)
+def submit_report(body: RunReport, db: Annotated[Session, Depends(get_db)]):
+    # Locked so that only one of several reports sent at once can be accepted.
+    trace = _lock_run(db, body.token, allowed_statuses=("running", "completed"))
+    attempts_left = MAX_INVALID_REPORTS - trace.report_attempts
+    accepted = ReportResult(
+        accepted=True, errors=[], attempts_left=attempts_left, status="completed"
+    )
+
+    if trace.status == "completed":
+        # The gateway sends the same report again if it never got the answer.
+        if trace.report == body.report:
+            return accepted
+        raise HTTPException(status_code=409, detail="A report was already accepted")
+
+    benchmark = BENCHMARKS[trace.config["benchmark"]]
+    errors = _report_errors(body.report, benchmark.report_schema)
+    if errors:
+        trace.report_attempts += 1
+        attempts_left -= 1
+        if attempts_left == 0:
+            trace.status = "failed"
+            trace.end_reason = "invalid_report"
+            trace.ended_at = func.now()
+        db.commit()
+        return ReportResult(
+            accepted=False, errors=errors, attempts_left=attempts_left, status=trace.status
+        )
+
+    run_id = trace.id
+    trace.status = "completed"
+    trace.end_reason = "report"
+    trace.report = body.report
+    trace.final_output = body.report["summary"]
+    trace.ended_at = func.now()
+    # Committed before scoring, so a scoring failure can't lose the report.
+    db.commit()
+    _store_outcome(db, run_id, benchmark, body.tool_calls)
+
+    return accepted

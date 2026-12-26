@@ -5,6 +5,10 @@ from uuid import UUID
 from perturvia.faults import FaultPolicy
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.schemas.trace import TraceStatus
+
+AgentName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+
 
 class RunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -23,7 +27,7 @@ class RunCreated(BaseModel):
 
 class RunConnect(BaseModel):
     token: str
-    agent_name: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+    agent_name: AgentName
 
 
 class RunConnected(BaseModel):
@@ -31,3 +35,21 @@ class RunConnected(BaseModel):
     status: Literal["running"]
     seed: int
     config: dict[str, Any]
+    expires_at: datetime
+    next_sequence: int
+    report_schema: dict[str, Any]
+
+
+class RunReport(BaseModel):
+    token: str
+    agent_name: AgentName
+    report: dict[str, Any]
+    # How many sequence numbers the gateway handed out, to detect lost spans.
+    tool_calls: Annotated[int, Field(ge=0)]
+
+
+class ReportResult(BaseModel):
+    accepted: bool
+    errors: list[str]
+    attempts_left: int
+    status: TraceStatus
