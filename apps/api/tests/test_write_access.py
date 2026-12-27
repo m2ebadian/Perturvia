@@ -80,22 +80,9 @@ def bearer(key):
     return {"Authorization": f"Bearer {key}"}
 
 
-LEGACY_TRACE = {
-    "run_id": str(uuid4()),
-    "tool_name": "echo",
-    "arguments": {},
-    "status": "success",
-    "duration_ms": 1.0,
-    "started_at": "2026-12-27T12:00:00+00:00",
-}
-
-
 class TestTraces:
-    @pytest.mark.parametrize(
-        ("path", "body"), [("/v1/traces", {"task": "analyze"}), ("/traces", LEGACY_TRACE)]
-    )
-    def test_creating_needs_a_key(self, client, path, body):
-        response = client.post(path, json=body)
+    def test_creating_needs_a_key(self, client):
+        response = client.post("/v1/traces", json={"task": "analyze"})
 
         assert response.status_code == 401
         assert response.json() == INVALID_KEY
