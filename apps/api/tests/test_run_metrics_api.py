@@ -5,6 +5,8 @@ import pytest
 NOT_INJECTED = {"latency_ms": 0.0, "failure_injected": False}
 INJECTED = {"latency_ms": 0.0, "failure_injected": True}
 
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 
 def create_trace(client, run_id, status, fault_injection):
     response = client.post(

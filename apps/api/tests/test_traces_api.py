@@ -6,6 +6,8 @@ from sqlalchemy import func, select
 
 from app.models.agent import ToolTrace
 
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 
 def make_trace_payload(**overrides):
     payload = {

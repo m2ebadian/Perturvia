@@ -1,5 +1,9 @@
 from uuid import uuid4
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 
 def create_trace(client, run_id, tool_name, started_at):
     response = client.post(

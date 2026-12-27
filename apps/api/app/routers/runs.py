@@ -146,7 +146,7 @@ def _next_sequence(db: Session, trace: Trace) -> int:
     return 0 if highest is None else highest + 1
 
 
-@router.post("/connect", response_model=RunConnected)
+@router.post("/connect", response_model=RunConnected, dependencies=[Depends(require_service_key)])
 def connect_run(body: RunConnect, db: Annotated[Session, Depends(get_db)]):
     # Locked so that two agents connecting at once can't both set started_at.
     trace = _lock_run(db, body.token, allowed_statuses=("pending", "running"))
@@ -173,7 +173,7 @@ def connect_run(body: RunConnect, db: Annotated[Session, Depends(get_db)]):
     )
 
 
-@router.post("/status", response_model=RunStatus)
+@router.post("/status", response_model=RunStatus, dependencies=[Depends(require_service_key)])
 def get_run_status(body: RunStatusCheck, db: Annotated[Session, Depends(get_db)]):
     # Must stay read-only: if a check counted as activity, the gateway's checks
     # would keep every run alive and the sweeper would never end one.
@@ -227,7 +227,7 @@ def _store_outcome(db: Session, run_id: UUID, benchmark: Benchmark, tool_calls: 
         logger.exception("Scoring run %s failed", run_id)
 
 
-@router.post("/report", response_model=ReportResult)
+@router.post("/report", response_model=ReportResult, dependencies=[Depends(require_service_key)])
 def submit_report(body: RunReport, db: Annotated[Session, Depends(get_db)]):
     # Locked so that only one of several reports sent at once can be accepted.
     trace = _lock_run(db, body.token, allowed_statuses=("running", "completed"))

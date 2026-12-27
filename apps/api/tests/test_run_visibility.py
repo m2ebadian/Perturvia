@@ -4,24 +4,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.api_keys import create_personal_key
 from app.models.trace import Trace
-from app.models.user import User
 
 NEW_RUN = {"benchmark": "repo_analysis@2"}
 INVALID_KEY = {"detail": "Invalid API key"}
-
-
-@pytest.fixture
-def ann(create_user, service_headers):
-    """The headers of a request from the website, acting for Ann."""
-    return {**service_headers, "X-Perturvia-User-Id": str(create_user("ann"))}
-
-
-@pytest.fixture
-def bob(create_user, service_headers):
-    """The headers of a request from the website, acting for Bob."""
-    return {**service_headers, "X-Perturvia-User-Id": str(create_user("bob"))}
 
 
 @pytest.fixture
@@ -48,19 +34,6 @@ def owner_of(db_session_factory):
             return db.get_one(Trace, UUID(run_id)).user_id
 
     return read
-
-
-@pytest.fixture
-def personal_key(db_session_factory):
-    """Create a personal key for the user in these headers."""
-
-    def create(headers) -> str:
-        user_id = UUID(headers["X-Perturvia-User-Id"])
-        with db_session_factory() as db:
-            _, key = create_personal_key(db, db.get_one(User, user_id), "laptop")
-        return key
-
-    return create
 
 
 def listed_ids(client, headers=None):

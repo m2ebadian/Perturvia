@@ -11,7 +11,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api_keys import create_service_key
+from app.api_keys import create_personal_key, create_service_key
 from app.database.dependencies import get_db
 from app.models.user import User
 from main import app
@@ -108,3 +108,36 @@ def create_user(db_session_factory: sessionmaker[Session]) -> Callable[..., UUID
             return user.id
 
     return create
+
+
+@pytest.fixture
+def ann(create_user: Callable[..., UUID], service_headers: dict[str, str]) -> dict[str, str]:
+    """The headers of a request from the website, acting for Ann."""
+    return {**service_headers, "X-Perturvia-User-Id": str(create_user("ann"))}
+
+
+@pytest.fixture
+def bob(create_user: Callable[..., UUID], service_headers: dict[str, str]) -> dict[str, str]:
+    """The headers of a request from the website, acting for Bob."""
+    return {**service_headers, "X-Perturvia-User-Id": str(create_user("bob"))}
+
+
+@pytest.fixture
+def personal_key(
+    db_session_factory: sessionmaker[Session],
+) -> Callable[[dict[str, str]], str]:
+    """Create a personal key for the user in these headers."""
+
+    def create(headers: dict[str, str]) -> str:
+        user_id = UUID(headers["X-Perturvia-User-Id"])
+        with db_session_factory() as db:
+            _, key = create_personal_key(db, db.get_one(User, user_id), "laptop")
+        return key
+
+    return create
+
+
+@pytest.fixture
+def act_for_a_user(client: TestClient, ann: dict[str, str]) -> None:
+    """Send every request as the website acting for one user."""
+    client.headers.update(ann)

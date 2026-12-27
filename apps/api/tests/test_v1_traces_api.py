@@ -3,13 +3,9 @@ from uuid import uuid4
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 STARTED_AT = "2026-11-11T21:00:00+00:00"
-
-
-@pytest.fixture(autouse=True)
-def act_for_a_user(client, service_headers, create_user):
-    """Send every request as the website acting for one user."""
-    client.headers.update({**service_headers, "X-Perturvia-User-Id": str(create_user("ann"))})
 
 
 def create_trace(client, **fields):
