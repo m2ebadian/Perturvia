@@ -1,6 +1,10 @@
-"""Decides which runs a user may see."""
+"""Decides which runs a user may see and change."""
 
+from uuid import UUID
+
+from fastapi import HTTPException
 from sqlalchemy import ColumnElement, or_
+from sqlalchemy.orm import Session
 
 from app.models.trace import Trace
 from app.models.user import User
@@ -13,3 +17,12 @@ def visible_to(user: User | None) -> ColumnElement[bool]:
         return is_public
     # A run without an owner matches no user, so it is only seen if it's public.
     return or_(is_public, Trace.user_id == user.id)
+
+
+def owned_trace(db: Session, trace_id: UUID, user: User, lock: bool = False) -> Trace:
+    """Return the user's trace, or raise a 404 if it doesn't exist or isn't theirs."""
+    trace = db.get(Trace, trace_id, with_for_update=lock)
+    if trace is None or trace.user_id != user.id:
+        # The same answer for both, so a stranger can't learn that a trace exists.
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return trace
