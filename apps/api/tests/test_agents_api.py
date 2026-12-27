@@ -5,6 +5,8 @@ from sqlalchemy import func, select
 
 from app.models.agent import Agent
 
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 
 def test_create_agent_returns_created_agent(client):
     response = client.post("/agents", json={"name": " Test Agent ", "description": "Runs evals"})

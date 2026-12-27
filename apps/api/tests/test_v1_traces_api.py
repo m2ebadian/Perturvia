@@ -3,6 +3,8 @@ from uuid import uuid4
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 STARTED_AT = "2026-11-11T21:00:00+00:00"
 
 

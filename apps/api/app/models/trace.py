@@ -40,6 +40,13 @@ class Trace(Base):
         nullable=True,
         index=True,
     )
+    # Deleting a user keeps their runs, without an owner.
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_traces_user_id_users"),
+        nullable=True,
+        index=True,
+    )
+    is_public: Mapped[bool] = mapped_column(server_default=text("false"))
     task: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), server_default=text("'running'"))
     config: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

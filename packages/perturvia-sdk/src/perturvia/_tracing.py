@@ -13,7 +13,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import INVALID_SPAN, Span, Status, StatusCode, Tracer
 
-from perturvia._config import resolve_api_url
+from perturvia._config import API_KEY_ENV_VAR, resolve_api_key, resolve_api_url
 from perturvia._exporter import _KINDS, _PREFIX, PerturviaSpanExporter
 from perturvia._ids import span_uuid, trace_uuid
 from perturvia._processor import SequenceProcessor
@@ -26,12 +26,16 @@ _MAX_ERROR_TYPE_LENGTH = 50
 _provider: TracerProvider | None = None
 _tracer: Tracer | None = None
 _api_url: str | None = None
-_client: httpx.Client | None = None
+_client: httpx.Client | None = None  # None without an API key: nothing is sent
 _timeout: float = 5.0
 
 
-def init(api_url: str | None = None, *, timeout: float = 5.0) -> None:
-    """Configure Perturvia tracing. Calling it again replaces the previous setup."""
+def init(api_url: str | None = None, *, api_key: str | None = None, timeout: float = 5.0) -> None:
+    """Configure Perturvia tracing. Calling it again replaces the previous setup.
+
+    The key falls back to PERTURVIA_API_KEY. Without one, tracing sends nothing and
+    the agent runs as usual.
+    """
     global _provider, _tracer, _api_url, _client, _timeout
 
     if _provider is not None:
@@ -40,15 +44,27 @@ def init(api_url: str | None = None, *, timeout: float = 5.0) -> None:
         _client.close()
 
     url = resolve_api_url(api_url)
+    key = resolve_api_key(api_key)
 
     provider = TracerProvider()
     provider.add_span_processor(SequenceProcessor())
-    provider.add_span_processor(BatchSpanProcessor(PerturviaSpanExporter(url, timeout)))
+    if key is None:
+        logger.warning(
+            "Perturvia has no valid API key, so nothing is traced. "
+            "Set %s or pass api_key to perturvia.init().",
+            API_KEY_ENV_VAR,
+        )
+        client = None
+    else:
+        provider.add_span_processor(BatchSpanProcessor(PerturviaSpanExporter(url, key, timeout)))
+        client = httpx.Client(
+            base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=timeout
+        )
 
     _provider = provider
     _tracer = provider.get_tracer("perturvia")
     _api_url = url
-    _client = httpx.Client(base_url=url, timeout=timeout)
+    _client = client
     _timeout = timeout
 
 
@@ -70,8 +86,10 @@ def _request(method: str, path: str, payload: dict[str, Any]) -> bool:
 
     This is the boundary between Perturvia and the user's program, so it catches
     everything, including serialization errors raised before any network call.
+    Without an API key it sends nothing and returns False.
     """
-    assert _client is not None
+    if _client is None:
+        return False
     try:
         response = _client.request(method, path, json=payload)
         response.raise_for_status()
@@ -104,7 +122,7 @@ def run(
     Exceptions from the user's code are recorded on the trace and re-raised.
     Failures talking to Perturvia are logged and never interrupt the agent.
     """
-    if _tracer is None or _provider is None or _client is None:
+    if _tracer is None or _provider is None:
         raise RuntimeError("Call perturvia.init() before perturvia.run()")
 
     status = "failed"

@@ -58,6 +58,9 @@ API_URL_ENV_VAR = "PERTURVIA_API_URL"
 DEFAULT_API_URL = "http://localhost:8000"
 API_TIMEOUT_S = 5.0
 
+API_KEY_ENV_VAR = "PERTURVIA_GATEWAY_KEY"
+API_KEY = re.compile(r"pvk_[A-Za-z0-9_-]+")
+
 # How often to ask the API whether the connected runs are still going.
 RUN_CHECK_INTERVAL_S = 60
 ACTIVE_STATUSES = ("pending", "running")
@@ -84,6 +87,21 @@ def load_host() -> str:
 def load_api_url() -> str:
     """Return the Perturvia API's base URL."""
     return os.getenv(API_URL_ENV_VAR, "").strip() or DEFAULT_API_URL
+
+
+def load_api_key() -> str:
+    """Return the service key the gateway sends to the API.
+
+    Raises:
+        RuntimeError: If the environment variable is not set to a well-formed key.
+    """
+    api_key = os.getenv(API_KEY_ENV_VAR, "").strip()
+    # The whole key is checked, because httpx2 can repeat a header it rejects in its
+    # error message, which would put the key in the logs.
+    if not API_KEY.fullmatch(api_key):
+        # Not the value: a mistyped key is still a secret.
+        raise RuntimeError(f"{API_KEY_ENV_VAR} must be a service key that starts with pvk_")
+    return api_key
 
 
 def load_call_timeout() -> float:
@@ -388,7 +406,11 @@ class AgentEndpoint:
 
 def create_app() -> Starlette:
     """Create the gateway's web app."""
-    api = httpx2.AsyncClient(base_url=load_api_url(), timeout=API_TIMEOUT_S)
+    api = httpx2.AsyncClient(
+        base_url=load_api_url(),
+        headers={"Authorization": f"Bearer {load_api_key()}"},
+        timeout=API_TIMEOUT_S,
+    )
     runs = RunRegistry(api)
     spans = SpanSender(api)
     upstreams = UpstreamRegistry(load_call_timeout())

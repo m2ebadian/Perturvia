@@ -39,3 +39,24 @@ def test_health_check_without_database_url():
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_every_foreign_key_resolves():
+    # The migration tests import every model, which would hide one the app doesn't import.
+    # A fresh interpreter sees only what main imports.
+    script = "\n".join(
+        [
+            "import main",
+            "from app.database.base import Base",
+            "keys = [fk for t in Base.metadata.tables.values() for fk in t.foreign_keys]",
+            "assert keys, 'no foreign keys found'",
+            "for fk in keys:",
+            "    fk.column  # raises if the referenced table was never imported",
+        ]
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script], cwd=API_DIR, capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stderr

@@ -1,6 +1,7 @@
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -10,7 +11,9 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api_keys import create_personal_key, create_service_key
 from app.database.dependencies import get_db
+from app.models.user import User
 from main import app
 
 # The sweeper would use the app's own DATABASE_URL, not the test database.
@@ -57,7 +60,7 @@ def db_engine() -> Iterator[Engine]:
 def db_session_factory(db_engine: Engine) -> sessionmaker[Session]:
     # Clean before each test so leftovers from an aborted run can't leak in.
     with db_engine.begin() as connection:
-        connection.execute(text("TRUNCATE spans, traces, tool_traces, agents"))
+        connection.execute(text("TRUNCATE spans, traces, tool_traces, agents, api_keys, users"))
 
     return sessionmaker(bind=db_engine)
 
@@ -80,3 +83,61 @@ def client(db_session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
         del app.dependency_overrides[get_db]
     else:
         app.dependency_overrides[get_db] = previous_override
+
+
+@pytest.fixture
+def service_headers(db_session_factory: sessionmaker[Session]) -> dict[str, str]:
+    """The headers of a request from the website, acting for nobody."""
+    with db_session_factory() as db:
+        return {"Authorization": f"Bearer {create_service_key(db, 'web')}"}
+
+
+@pytest.fixture
+def create_user(db_session_factory: sessionmaker[Session]) -> Callable[..., UUID]:
+    """Save a user and return their id."""
+
+    def create(username: str, provider_user_id: str | None = None) -> UUID:
+        with db_session_factory() as db:
+            user = User(
+                provider="github",
+                provider_user_id=provider_user_id or username,
+                display_name=username,
+            )
+            db.add(user)
+            db.commit()
+            return user.id
+
+    return create
+
+
+@pytest.fixture
+def ann(create_user: Callable[..., UUID], service_headers: dict[str, str]) -> dict[str, str]:
+    """The headers of a request from the website, acting for Ann."""
+    return {**service_headers, "X-Perturvia-User-Id": str(create_user("ann"))}
+
+
+@pytest.fixture
+def bob(create_user: Callable[..., UUID], service_headers: dict[str, str]) -> dict[str, str]:
+    """The headers of a request from the website, acting for Bob."""
+    return {**service_headers, "X-Perturvia-User-Id": str(create_user("bob"))}
+
+
+@pytest.fixture
+def personal_key(
+    db_session_factory: sessionmaker[Session],
+) -> Callable[[dict[str, str]], str]:
+    """Create a personal key for the user in these headers."""
+
+    def create(headers: dict[str, str]) -> str:
+        user_id = UUID(headers["X-Perturvia-User-Id"])
+        with db_session_factory() as db:
+            _, key = create_personal_key(db, db.get_one(User, user_id), "laptop")
+        return key
+
+    return create
+
+
+@pytest.fixture
+def act_for_a_user(client: TestClient, ann: dict[str, str]) -> None:
+    """Send every request as the website acting for one user."""
+    client.headers.update(ann)

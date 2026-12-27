@@ -8,8 +8,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import current_user, optional_user, require_user
 from app.database.dependencies import get_db
 from app.models.trace import Span, Trace
+from app.models.user import User
 from app.schemas.trace import (
     SpanBatch,
     SpanBatchResult,
@@ -20,6 +22,7 @@ from app.schemas.trace import (
     TraceUpdate,
 )
 from app.strict_json import StrictJSONRoute
+from app.visibility import owned_trace, visible_to
 
 router = APIRouter(prefix="/v1/traces", tags=["traces"], route_class=StrictJSONRoute)
 
@@ -30,8 +33,12 @@ def _constraint_name(exc: IntegrityError) -> str | None:
 
 
 @router.post("", response_model=TraceRead, status_code=201)
-def create_trace(trace: TraceCreate, db: Annotated[Session, Depends(get_db)]):
-    new_trace = Trace(**trace.model_dump(exclude_none=True))
+def create_trace(
+    trace: TraceCreate,
+    user: Annotated[User, Depends(require_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    new_trace = Trace(**trace.model_dump(exclude_none=True), user_id=user.id)
     if new_trace.started_at is None:
         new_trace.started_at = datetime.now(UTC)
     db.add(new_trace)
@@ -51,16 +58,36 @@ def create_trace(trace: TraceCreate, db: Annotated[Session, Depends(get_db)]):
     return new_trace
 
 
-@router.post("/{trace_id}/spans", response_model=SpanBatchResult, status_code=201)
-def ingest_spans(trace_id: UUID, batch: SpanBatch, db: Annotated[Session, Depends(get_db)]):
+def _check_users_trace(db: Session, trace_id: UUID, user: User) -> None:
+    """Raise an error unless the user may add spans to this trace."""
+    trace = owned_trace(db, trace_id, user, lock=True)
+    if trace.token_hash is not None:
+        raise HTTPException(status_code=409, detail="Gateway runs take spans only from the gateway")
+
+
+def _record_gateway_activity(db: Session, trace_id: UUID) -> None:
+    """Note that the gateway sent spans, or raise an error if the run can't take them."""
     # Locked so that a gateway run can't end while its spans are being stored.
     trace = db.get(Trace, trace_id, with_for_update=True)
-    if trace is None:
+    if trace is None or trace.token_hash is None:
         raise HTTPException(status_code=404, detail="Trace not found")
-    if trace.token_hash is not None:
-        if trace.status != "running":
-            raise HTTPException(status_code=409, detail="Run has ended")
-        trace.last_activity_at = func.now()
+    if trace.status != "running":
+        raise HTTPException(status_code=409, detail="Run has ended")
+    trace.last_activity_at = func.now()
+
+
+@router.post("/{trace_id}/spans", response_model=SpanBatchResult, status_code=201)
+def ingest_spans(
+    trace_id: UUID,
+    batch: SpanBatch,
+    user: Annotated[User | None, Depends(current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    # The gateway's key is a service key that acts for nobody.
+    if user is None:
+        _record_gateway_activity(db, trace_id)
+    else:
+        _check_users_trace(db, trace_id, user)
 
     rows = [{**span.model_dump(), "trace_id": trace_id} for span in batch.spans]
     stmt = (
@@ -80,12 +107,15 @@ def ingest_spans(trace_id: UUID, batch: SpanBatch, db: Annotated[Session, Depend
 
 
 @router.patch("/{trace_id}", response_model=TraceRead)
-def finish_trace(trace_id: UUID, update: TraceUpdate, db: Annotated[Session, Depends(get_db)]):
-    trace = db.get(Trace, trace_id, with_for_update=True)
-    if trace is None:
-        raise HTTPException(status_code=404, detail="Trace not found")
-    if trace.status == "pending":
-        raise HTTPException(status_code=409, detail="Run has not started")
+def finish_trace(
+    trace_id: UUID,
+    update: TraceUpdate,
+    user: Annotated[User, Depends(require_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    trace = owned_trace(db, trace_id, user, lock=True)
+    if trace.token_hash is not None:
+        raise HTTPException(status_code=409, detail="Gateway runs end with submit_report")
     if trace.status != "running":
         raise HTTPException(status_code=409, detail="Trace is already finished")
 
@@ -101,11 +131,15 @@ def finish_trace(trace_id: UUID, update: TraceUpdate, db: Annotated[Session, Dep
 
 @router.put("/{trace_id}/outcome", response_model=TraceRead)
 def set_trace_outcome(
-    trace_id: UUID, outcome: TraceOutcomeUpdate, db: Annotated[Session, Depends(get_db)]
+    trace_id: UUID,
+    outcome: TraceOutcomeUpdate,
+    user: Annotated[User, Depends(require_user)],
+    db: Annotated[Session, Depends(get_db)],
 ):
-    trace = db.get(Trace, trace_id)
-    if trace is None:
-        raise HTTPException(status_code=404, detail="Trace not found")
+    trace = owned_trace(db, trace_id, user)
+    if trace.token_hash is not None:
+        # Otherwise an owner could make up a score and publish it.
+        raise HTTPException(status_code=409, detail="Gateway runs are scored by Perturvia")
 
     # Replaces the whole outcome, so re-evaluating a trace never leaves stale keys.
     trace.outcome = outcome.root
@@ -118,12 +152,13 @@ def set_trace_outcome(
 
 @router.get("", response_model=list[TraceRead])
 def list_traces(
+    user: Annotated[User | None, Depends(optional_user)],
     db: Annotated[Session, Depends(get_db)],
     agent_id: UUID | None = None,
     experiment_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    query = select(Trace)
+    query = select(Trace).where(visible_to(user))
     if agent_id is not None:
         query = query.where(Trace.agent_id == agent_id)
     if experiment_id is not None:
@@ -133,8 +168,13 @@ def list_traces(
 
 
 @router.get("/{trace_id}", response_model=TraceDetail)
-def get_trace(trace_id: UUID, db: Annotated[Session, Depends(get_db)]):
-    trace = db.get(Trace, trace_id)
+def get_trace(
+    trace_id: UUID,
+    user: Annotated[User | None, Depends(optional_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    trace = db.scalar(select(Trace).where(Trace.id == trace_id, visible_to(user)))
     if trace is None:
+        # The same answer for a hidden run, so its existence isn't revealed.
         raise HTTPException(status_code=404, detail="Trace not found")
     return trace

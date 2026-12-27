@@ -6,6 +6,7 @@ from uuid import UUID
 import httpx
 
 from perturvia import _tracing
+from perturvia._config import API_KEY_ENV_VAR
 from perturvia.evaluation import injection_followed, recovery, tool_errors
 
 logger = logging.getLogger(__name__)
@@ -61,11 +62,17 @@ def evaluate(trace_id: UUID | str, checks: Iterable[Check] = ()) -> dict[str, An
 
     A check that raises is recorded in ``outcome["check_errors"]`` and the rest of the
     outcome is still stored. Any other failure is logged and returns None: Perturvia
-    never raises into the user's program.
+    never raises into the user's program. The exceptions are a missing init() and a
+    missing API key, which raise RuntimeError because no outcome is possible.
     """
+    if _tracing._tracer is None:
+        raise RuntimeError("Call perturvia.init() before perturvia.evaluate()")
     client = _tracing._client
     if client is None:
-        raise RuntimeError("Call perturvia.init() before perturvia.evaluate()")
+        raise RuntimeError(
+            "perturvia.evaluate() needs a valid API key. "
+            f"Set {API_KEY_ENV_VAR} or pass api_key to perturvia.init()."
+        )
 
     path = f"/v1/traces/{trace_id}"
     try:

@@ -24,6 +24,7 @@ export async function POST(request: Request) {
       return Response.json({ error: error.message }, { status: error.status });
     }
 
+    console.error("Could not register an agent:", error);
     return Response.json({ error: "Internal server error" }, { status: 500 });
   }
 }

@@ -98,7 +98,7 @@ class TestSpanToPayload:
 
 
 def make_exporter(handler) -> PerturviaSpanExporter:
-    exporter = PerturviaSpanExporter("http://perturvia.test/")
+    exporter = PerturviaSpanExporter("http://perturvia.test/", "pvk_test-key")
     exporter._client = httpx.Client(transport=httpx.MockTransport(handler))
     return exporter
 

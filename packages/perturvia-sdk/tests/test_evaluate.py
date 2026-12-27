@@ -214,7 +214,7 @@ class TestFailingChecks:
 
 
 def test_requires_init(monkeypatch):
-    monkeypatch.setattr(_tracing, "_client", None)
+    monkeypatch.setattr(_tracing, "_tracer", None)
 
     with pytest.raises(RuntimeError, match="init"):
         perturvia.evaluate(TRACE_ID)

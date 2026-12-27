@@ -9,9 +9,10 @@ from sqlalchemy import false, func, not_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import require_api_key, require_user
 from app.database.dependencies import get_db
 from app.models.agent import Agent, ToolTrace
-from app.routers import runs, traces
+from app.routers import api_keys, runs, traces, users
 from app.schemas.agent import AgentCreate, AgentRead
 from app.schemas.run_metrics import RunMetricsRead
 from app.schemas.tool_trace import ToolTraceCreate, ToolTraceRead
@@ -36,6 +37,8 @@ app = FastAPI(title="Perturvia API", lifespan=lifespan)
 app.router.route_class = StrictJSONRoute
 app.include_router(runs.router)
 app.include_router(traces.router)
+app.include_router(users.router)
+app.include_router(api_keys.router)
 
 
 @app.get("/health")
@@ -49,7 +52,9 @@ def health_check_db(db: Annotated[Session, Depends(get_db)]):
     return {"database": "ok"}
 
 
-@app.post("/agents", response_model=AgentRead, status_code=201)
+@app.post(
+    "/agents", response_model=AgentRead, status_code=201, dependencies=[Depends(require_api_key)]
+)
 def create_agent(agent: AgentCreate, db: Annotated[Session, Depends(get_db)]):
     new_agent = Agent(name=agent.name, description=agent.description)
     db.add(new_agent)
@@ -76,7 +81,12 @@ def read_agent(agent_id: UUID, db: Annotated[Session, Depends(get_db)]):
     return agent
 
 
-@app.post("/traces", response_model=ToolTraceRead, status_code=201)
+@app.post(
+    "/traces",
+    response_model=ToolTraceRead,
+    status_code=201,
+    dependencies=[Depends(require_user)],
+)
 def create_trace(trace: ToolTraceCreate, db: Annotated[Session, Depends(get_db)]):
     new_trace = ToolTrace(**trace.model_dump())
     db.add(new_trace)

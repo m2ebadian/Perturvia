@@ -12,6 +12,8 @@ from sqlalchemy import func, select
 from app.models.trace import Trace
 from app.routers import runs
 
+pytestmark = pytest.mark.usefixtures("act_for_a_user")
+
 BENCHMARK = "repo_analysis@2"
 BENCHMARK_FILE = (
     Path(__file__).resolve().parents[3] / "benchmarks" / "repo_analysis" / "benchmark.json"
@@ -50,7 +52,7 @@ def start_run(client):
     return run
 
 
-def post_spans(client, run, sequences):
+def post_spans(client, run, sequences, as_gateway=True):
     spans = [
         {
             "id": str(uuid4()),
@@ -63,7 +65,11 @@ def post_spans(client, run, sequences):
         }
         for sequence in sequences
     ]
-    return client.post(f"/v1/traces/{run['id']}/spans", json={"spans": spans})
+    request = client.build_request("POST", f"/v1/traces/{run['id']}/spans", json={"spans": spans})
+    if as_gateway:
+        # The gateway acts for nobody.
+        del request.headers["X-Perturvia-User-Id"]
+    return client.send(request)
 
 
 def check_status(client, token):
@@ -244,7 +250,7 @@ class TestConnectRun:
         update_run(expired_while_running, token_expires_at=func.now())
         completed = create_run(client)
         connect(client, token_of(completed))
-        client.patch(f"/v1/traces/{completed['id']}", json={"status": "completed"})
+        submit(client, token_of(completed))
         tokens = ["unknown", *map(token_of, (expired, expired_while_running, completed))]
         for status in ("failed", "no_report", "expired"):
             ended = create_run(client)
@@ -263,7 +269,7 @@ class TestConnectRun:
         monkeypatch.setattr(logging.getLogger("app.routers.runs"), "disabled", False)
         run = create_run(client)
         connect(client, token_of(run))
-        client.patch(f"/v1/traces/{run['id']}", json={"status": "completed"})
+        submit(client, token_of(run))
 
         connect(client, token_of(run))
 
@@ -384,7 +390,7 @@ class TestSpansOfRuns:
         trace = client.post("/v1/traces", json={"task": "analyze"}).json()
         client.patch(f"/v1/traces/{trace['id']}", json={"status": "completed"})
 
-        assert post_spans(client, trace, [0]).status_code == 201
+        assert post_spans(client, trace, [0], as_gateway=False).status_code == 201
         assert stored(trace).last_activity_at is None
 
 
@@ -637,7 +643,7 @@ class TestRunsAsTraces:
         response = client.patch(f"/v1/traces/{run['id']}", json={"status": "completed"})
 
         assert response.status_code == 409
-        assert response.json() == {"detail": "Run has not started"}
+        assert response.json() == {"detail": "Gateway runs end with submit_report"}
         assert stored(run).status == "pending"
 
     def test_pending_run_is_readable_without_token_data(self, client):
