@@ -54,7 +54,7 @@ The gateway adds one tool of its own, `submit_report`. Its input schema is the b
 - An accepted report ends the run. The agent is not told its score.
 - An invalid report is a tool error that lists what is wrong and how many attempts are left. After the last one the run ends as failed.
 - If the API can't be reached, the agent is asked to try again and the run goes on.
-- After a run ends or its token expires, the gateway forgets it and stops its repo-tools process. A call that was already on its way gets "This run has ended."; later requests get a 404.
+- After a run ends or its token expires, the gateway forgets it and stops its repo-tools process. A call that was already on its way gets "This run has ended."; later requests get a 404, except a DELETE that closes the MCP session, which gets a 204.
 
 ## Configuration
 

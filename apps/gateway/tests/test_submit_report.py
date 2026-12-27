@@ -136,6 +136,27 @@ def test_accepted_report_ends_the_run(gateway, api, run_id):
     assert (response.status_code, response.text) == (404, "Run not found")
 
 
+def test_session_can_be_closed_after_the_run_ended(gateway, api, run_id):
+    # Sent by hand, because the MCP client hides the answer to its DELETE.
+    url = agent_url(gateway)
+    session_id = post_initialize(url).headers["Mcp-Session-Id"]
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Mcp-Session-Id": session_id,
+    }
+    initialized = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    httpx2.post(url, headers=headers, json=initialized)
+    params = {"name": "submit_report", "arguments": REPORT}
+    submit = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": params}
+    assert ACCEPTED in httpx2.post(url, headers=headers, json=submit).text
+    connects = len(api.connects)
+
+    response = httpx2.delete(url, headers=headers)
+
+    assert (response.status_code, response.text) == (204, "")
+    assert len(api.connects) == connects
+
+
 def test_rejected_report_does_not_change_the_faults(gateway, api):
     calls = 8
 
