@@ -14,7 +14,9 @@ import uvicorn
 from perturvia.faults import FaultPolicy
 
 from log_masking import log_config
-from main import API_URL_ENV_VAR, HOST, SHUTDOWN_TIMEOUT_S, create_app
+from main import API_KEY_ENV_VAR, API_URL_ENV_VAR, HOST, SHUTDOWN_TIMEOUT_S, create_app
+
+GATEWAY_KEY = "pvk_test-gateway-key"
 
 REPORT_SCHEMA = {
     "type": "object",
@@ -165,6 +167,7 @@ def api(monkeypatch) -> Iterator[FakeApi]:
     for token in ("test-run", "run-1", "run-2", "run-3"):
         fake.add_run(token)
     monkeypatch.setenv(API_URL_ENV_VAR, fake.url)
+    monkeypatch.setenv(API_KEY_ENV_VAR, GATEWAY_KEY)
     yield fake
     fake.stop()
 

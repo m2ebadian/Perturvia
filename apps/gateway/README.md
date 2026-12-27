@@ -60,21 +60,33 @@ The gateway adds one tool of its own, `submit_report`. Its input schema is the b
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `PERTURVIA_GATEWAY_KEY` | none, required | Service key the gateway sends to the API. The gateway doesn't start if it is missing or doesn't look like a key |
 | `PERTURVIA_API_URL` | `http://localhost:8000` | The Perturvia API. Compose sets it to `http://api:8000` |
 | `PERTURVIA_GATEWAY_HOST` | `127.0.0.1` | Address to listen on. Compose sets it to `0.0.0.0` inside the container |
 | `PERTURVIA_GATEWAY_CALL_TIMEOUT_S` | `30` | Seconds a tool call or tool listing may take, including waiting for the process to start |
+
+### Getting the key
+
+With the API running, create a service key from the repository root. It is printed once:
+
+```bash
+docker compose exec api uv run python -m app.keys create-service --name gateway
+```
+
+Copy `apps/gateway/.env.example` to `apps/gateway/.env` and put the key there. Git ignores that file.
 
 ## Running locally
 
 ```bash
 uv sync
-uv run main.py
+uv run --env-file .env main.py
 ```
 
-The API must be running too. From another terminal, create a run and connect Claude Code with the `gateway_url` from the answer:
+The API must be running too. From another terminal, create a run with your personal key (see [Getting a personal key](../../docs/connecting-agents.md#getting-a-personal-key)) and connect Claude Code with the `gateway_url` from the answer:
 
 ```bash
 curl -X POST http://localhost:8000/v1/runs -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <your-personal-key>" \
   -d '{"benchmark": "repo_analysis@2", "faults": {"error_rate": 0.2}}'
 claude mcp add --transport http perturvia-test <gateway_url>claude
 ```
@@ -83,7 +95,7 @@ The `gateway_url` ends with a slash. The `claude` after it is the agent's name.
 
 ## Running in Docker
 
-Compose reads the env file of every service, so create `apps/api/.env` from `apps/api/.env.example` first, even if you only run the gateway. This also starts the API and the database, and the database must be migrated (see the API's README). Then, from the repository root:
+Compose reads the env file of every service, so create `apps/api/.env` from `apps/api/.env.example` first, even if you only run the gateway. This also starts the API and the database, and the database must be migrated (see the API's README). The gateway also needs [its key](#getting-the-key) in `apps/gateway/.env`. Then, from the repository root:
 
 ```bash
 docker compose up -d --build gateway

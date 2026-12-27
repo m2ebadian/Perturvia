@@ -93,9 +93,9 @@ class PerturviaSpanExporter(SpanExporter):
     telemetry failures must never break the agent being traced.
     """
 
-    def __init__(self, api_url: str, timeout: float = 5.0) -> None:
+    def __init__(self, api_url: str, api_key: str, timeout: float = 5.0) -> None:
         self._api_url = api_url.rstrip("/")
-        self._client = httpx.Client(timeout=timeout)
+        self._client = httpx.Client(headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout)
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         try:

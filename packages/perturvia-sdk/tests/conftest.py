@@ -12,6 +12,8 @@ import perturvia
 from perturvia import _tracing
 from perturvia._processor import SequenceProcessor
 
+API_KEY = "pvk_test-key"
+
 
 @dataclass
 class FakeApi:
@@ -49,7 +51,7 @@ def fake_api(monkeypatch) -> FakeApi:
         return real_client(*args, transport=httpx.MockTransport(api.handle), **kwargs)
 
     monkeypatch.setattr(httpx, "Client", client_with_fake_transport)
-    perturvia.init("http://perturvia.test")
+    perturvia.init("http://perturvia.test", api_key=API_KEY)
     yield api
     _tracing._provider.shutdown()
     # A plain assignment: monkeypatch.setattr here would be undone right after,

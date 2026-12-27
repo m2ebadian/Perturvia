@@ -4,12 +4,13 @@ Any agent that can connect to an MCP server over Streamable HTTP can be tested, 
 
 ## Connecting
 
-Start the API, database and gateway first (see the [gateway's README](../apps/gateway/README.md#running-in-docker)).
+Start the API, database and gateway first (see the [gateway's README](../apps/gateway/README.md#running-in-docker)). The gateway needs a service key in `PERTURVIA_GATEWAY_KEY`, and you need a [personal key](#getting-a-personal-key) to create runs. The agent itself needs no key.
 
 1. Create a run:
 
    ```bash
    curl -X POST http://localhost:8000/v1/runs -H "Content-Type: application/json" \
+     -H "Authorization: Bearer <your-personal-key>" \
      -d '{"benchmark": "repo_analysis@2", "seed": 7, "faults": {"error_rate": 0.2}}'
    ```
 
@@ -25,9 +26,40 @@ Start the API, database and gateway first (see the [gateway's README](../apps/ga
    Analyze this repository. Identify its API endpoints, its main dependencies, and how it is tested. Cite the files that support each finding. When you are done, submit your findings with the submit_report tool.
    ```
 
-An accepted report ends the run, so create a new run for every attempt. To see the result, open `GET /v1/traces/<id>` on the API with the `id` from step 1.
+An accepted report ends the run, so create a new run for every attempt. To see the result, open `GET /v1/traces/<id>` on the API with the `id` from step 1 and the same `Authorization` header. The run is private, so without your key you get a 404.
 
 The URL contains the run token. Don't share it or commit a config file that contains it.
+
+## Getting a personal key
+
+The website can't create personal keys yet, so for now you create one through the API:
+
+1. Add your GitHub username to `PERTURVIA_ALLOWED_USERS` in `apps/api/.env`, then run `docker compose up -d api`.
+2. Create a service key for the website. It is printed once:
+
+   ```bash
+   docker compose exec api uv run python -m app.keys create-service --name web
+   ```
+
+   The website reads this key from `PERTURVIA_WEB_KEY` in `apps/web/.env`.
+
+3. Create your user. Your GitHub user id is the `id` in `https://api.github.com/users/<username>`:
+
+   ```bash
+   curl -X POST http://localhost:8000/v1/users -H "Content-Type: application/json" \
+     -H "Authorization: Bearer <web-service-key>" \
+     -d '{"provider": "github", "provider_user_id": "<github-user-id>", "display_name": "<username>"}'
+   ```
+
+4. Create your key with the `id` from the answer. The `key` is only shown once:
+
+   ```bash
+   curl -X POST http://localhost:8000/v1/keys -H "Content-Type: application/json" \
+     -H "Authorization: Bearer <web-service-key>" -H "X-Perturvia-User-Id: <user-id>" \
+     -d '{"name": "my laptop"}'
+   ```
+
+The [Python SDK](../packages/perturvia-sdk/README.md) uses the same personal key, from `PERTURVIA_API_KEY`.
 
 ## Agent configs
 

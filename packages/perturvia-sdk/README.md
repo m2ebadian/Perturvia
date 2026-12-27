@@ -9,7 +9,7 @@ Built on OpenTelemetry. Perturvia keeps its own tracer provider and never replac
 ```python
 import perturvia
 
-perturvia.init()  # PERTURVIA_API_URL, or http://localhost:8000 by default
+perturvia.init()  # reads PERTURVIA_API_KEY and PERTURVIA_API_URL
 
 with perturvia.run(task="Analyze this repository", seed=42) as run:
     with perturvia.span("researcher", agent_name="researcher"):
@@ -21,6 +21,14 @@ with perturvia.run(task="Analyze this repository", seed=42) as run:
 - `run()` creates a trace, then marks it `completed`, or `failed` if your code raises. Your exception is always re-raised.
 - `span()` records one step. `kind` is `"agent"`, `"llm"`, or `"tool"`. Exceptions inside a span are recorded with their class name as the error type.
 - Pass an earlier span as `retry_of=` to link a retry to the call it repeats.
+
+## API key
+
+The SDK needs a personal API key. Set `PERTURVIA_API_KEY`, or pass `api_key=` to `init()`. See [Getting a personal key](https://github.com/m2ebadian/Perturvia/blob/HEAD/docs/connecting-agents.md#getting-a-personal-key). A service key doesn't work, because every trace belongs to a user.
+
+Without a valid key, `init()` logs one warning and nothing is sent. Your agent still runs, but `evaluate()` raises a `RuntimeError`.
+
+`PERTURVIA_API_URL` is the address of the API, `http://localhost:8000` by default.
 
 ## MCP tools and fault injection
 

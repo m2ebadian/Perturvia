@@ -6,7 +6,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     ports:
-      # Localhost only, because the API has no authentication yet.
+      # Localhost only
       - "127.0.0.1:8000:8000"
     env_file:
       - ./apps/api/.env
@@ -42,6 +42,9 @@ services:
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
+    env_file:
+      - path: ./apps/web/.env
+        required: false
     volumes:
       - ./apps/web:/app
       - web_node_modules:/app/node_modules
@@ -56,6 +59,10 @@ services:
     ports:
       # Localhost only, because the gateway has no authentication yet.
       - "127.0.0.1:8100:8100"
+    env_file:
+      # Optional, so the other services start without it. The gateway itself does not.
+      - path: ./apps/gateway/.env
+        required: false
     environment:
       # Docker can only forward to the gateway if it listens on all interfaces.
       PERTURVIA_GATEWAY_HOST: "0.0.0.0"
