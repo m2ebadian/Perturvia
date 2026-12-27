@@ -2,6 +2,7 @@
 
 import logging
 from typing import Annotated, NoReturn
+from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy import func, select
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api_keys import KEY_PREFIX, display_prefix
 from app.database.dependencies import get_db
 from app.models.api_key import ApiKey
+from app.models.user import User
 from app.run_tokens import hash_token
 
 logger = logging.getLogger(__name__)
@@ -47,3 +49,34 @@ def require_api_key(
     api_key.last_used_at = func.now()
     db.commit()
     return api_key
+
+
+def require_service_key(
+    api_key: Annotated[ApiKey, Depends(require_api_key)],
+) -> ApiKey:
+    """Return the request's API key, or raise a 403 if it isn't a service key."""
+    if api_key.kind != "service":
+        raise HTTPException(status_code=403, detail="This endpoint needs a service key")
+    return api_key
+
+
+def current_user(
+    api_key: Annotated[ApiKey, Depends(require_api_key)],
+    db: Annotated[Session, Depends(get_db)],
+    x_perturvia_user_id: Annotated[UUID | None, Header()] = None,
+) -> User | None:
+    """Return the user the request is for, or None if a service acts for nobody.
+
+    Only a service key may name a user. A personal key always acts for its owner.
+    """
+    if api_key.kind != "service":
+        if x_perturvia_user_id is not None:
+            raise HTTPException(status_code=403, detail="A personal key can't act for another user")
+        return db.get(User, api_key.user_id)
+
+    if x_perturvia_user_id is None:
+        return None
+    user = db.get(User, x_perturvia_user_id)
+    if user is None:
+        raise HTTPException(status_code=403, detail="Unknown user")
+    return user
