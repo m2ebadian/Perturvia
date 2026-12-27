@@ -30,9 +30,6 @@ A missing or invalid key gets a 401. "Needs a user" below means a personal key, 
 - `POST /agents` — Register an agent. Needs any key
 - `GET /agents` — List agents
 - `GET /agents/{agent_id}` — Get an agent
-- `POST /traces` — Store an MCP tool execution trace. Needs a user
-- `GET /traces?run_id=<uuid>` — Retrieve traces for a run
-- `GET /runs/{run_id}/metrics` — Reliability metrics for a run
 - `POST /v1/runs` — Create a run for a benchmark and get its gateway URL. The URL contains the run token and is only returned once. Needs a user. The run belongs to them and is private
 - `POST /v1/runs/connect` — Called by the gateway when an agent connects. Exchanges the run token for the run's settings
 - `POST /v1/runs/status` — Called by the gateway to check whether a run has ended. Returns the run's status and changes nothing
