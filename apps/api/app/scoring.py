@@ -1,6 +1,6 @@
 from typing import Any
 
-from perturvia._evaluate import EVALUATOR_VERSION
+from perturvia import EVALUATOR_VERSION
 from perturvia.benchmarks.repo_analysis import score_report
 from perturvia.evaluation import injection_followed, recovery, tool_errors
 
