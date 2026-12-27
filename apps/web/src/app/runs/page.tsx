@@ -8,9 +8,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDuration, formatUtc, traceDurationMs } from "@/features/traces/format";
+import { formatDuration, formatStartedAt, traceDurationMs } from "@/features/traces/format";
 import { taskSuccess } from "@/features/traces/outcome";
-import { statusVariant } from "@/features/traces/status";
+import { statusLabel, statusVariant } from "@/features/traces/status";
 import { listTraces } from "@/lib/api/trace";
 
 export const dynamic = "force-dynamic";
@@ -50,14 +50,14 @@ export default async function RunsPage() {
                     </Link>
                   </TableCell>
                   <TableCell>
-                    <Badge variant={statusVariant[trace.status]}>{trace.status}</Badge>
+                    <Badge variant={statusVariant[trace.status]}>{statusLabel[trace.status]}</Badge>
                   </TableCell>
                   <TableCell>{success === null ? "—" : success ? "yes" : "no"}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {durationMs === null ? "—" : formatDuration(durationMs)}
                   </TableCell>
                   <TableCell className="tabular-nums text-muted-foreground">
-                    {formatUtc(trace.started_at)}
+                    {formatStartedAt(trace.started_at)}
                   </TableCell>
                 </TableRow>
               );
