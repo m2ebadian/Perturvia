@@ -93,3 +93,19 @@ def require_user(user: Annotated[User | None, Depends(current_user)]) -> User:
     if user is None:
         raise HTTPException(status_code=403, detail="This endpoint needs a user")
     return user
+
+
+def optional_user(
+    db: Annotated[Session, Depends(get_db)],
+    authorization: Annotated[str | None, Header()] = None,
+    x_perturvia_user_id: Annotated[UUID | None, Header()] = None,
+) -> User | None:
+    """Return the user the request is for, or None if it is anonymous.
+
+    A key that can't be used is still a 401. Treating it as anonymous would hide
+    the caller's own runs without saying why.
+    """
+    if authorization is None and x_perturvia_user_id is None:
+        return None
+    api_key = require_api_key(db, authorization)
+    return current_user(api_key, db, x_perturvia_user_id)
