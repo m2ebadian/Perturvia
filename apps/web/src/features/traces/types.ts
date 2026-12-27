@@ -1,4 +1,5 @@
-export type TraceStatus = "running" | "completed" | "failed";
+export type TraceStatus = "pending" | "running" | "completed" | "failed" | "no_report" | "expired";
+export type EndReason = "report" | "invalid_report" | "inactive" | "token_expired";
 export type SpanKind = "agent" | "llm" | "tool";
 export type SpanStatus = "ok" | "error";
 
@@ -13,7 +14,10 @@ export interface Trace {
   trial_number: number | null;
   final_output: string | null;
   outcome: Record<string, unknown> | null;
-  started_at: string;
+  report: Record<string, unknown> | null;
+  end_reason: EndReason | null;
+  is_public: boolean;
+  started_at: string | null;
   ended_at: string | null;
 }
 

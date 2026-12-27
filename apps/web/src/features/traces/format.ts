@@ -20,9 +20,17 @@ export function formatUtc(iso: string): string {
   return `${new Date(iso).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
 
-/** Wall-clock duration of a trace, or null while it is still running. */
-export function traceDurationMs(startedAt: string, endedAt: string | null): number | null {
-  if (endedAt === null) {
+/** Formats when a run started, or "Not started" if it hasn't yet. */
+export function formatStartedAt(startedAt: string | null): string {
+  if (startedAt === null) {
+    return "Not started";
+  }
+  return formatUtc(startedAt);
+}
+
+/** Wall-clock duration of a trace, or null if it hasn't started or ended. */
+export function traceDurationMs(startedAt: string | null, endedAt: string | null): number | null {
+  if (startedAt === null || endedAt === null) {
     return null;
   }
   return new Date(endedAt).getTime() - new Date(startedAt).getTime();

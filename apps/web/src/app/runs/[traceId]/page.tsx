@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { OutcomeSummary } from "@/features/traces/components/outcome-summary";
 import { SpanTimeline } from "@/features/traces/components/span-timeline";
-import { formatDuration, formatUtc, traceDurationMs } from "@/features/traces/format";
+import { formatDuration, formatStartedAt, traceDurationMs } from "@/features/traces/format";
 import { parseOutcome } from "@/features/traces/outcome";
-import { statusVariant } from "@/features/traces/status";
+import { statusLabel, statusVariant } from "@/features/traces/status";
 import { buildSpanTree, flattenTree } from "@/features/traces/tree";
 import { getTrace } from "@/lib/api/trace";
 
@@ -42,7 +42,7 @@ export default async function TracePage({ params }: PageProps<"/runs/[traceId]">
         <div className="flex items-start gap-3">
           <h1 className="text-2xl font-bold tracking-tight">{trace.task}</h1>
           <Badge variant={statusVariant[trace.status]} className="mt-1.5">
-            {trace.status}
+            {statusLabel[trace.status]}
           </Badge>
         </div>
 
@@ -55,7 +55,7 @@ export default async function TracePage({ params }: PageProps<"/runs/[traceId]">
           </div>
           <div>
             <dt className="text-muted-foreground">Started</dt>
-            <dd className="tabular-nums">{formatUtc(trace.started_at)}</dd>
+            <dd className="tabular-nums">{formatStartedAt(trace.started_at)}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Model</dt>
