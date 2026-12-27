@@ -1,6 +1,7 @@
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -10,7 +11,9 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api_keys import create_service_key
 from app.database.dependencies import get_db
+from app.models.user import User
 from main import app
 
 # The sweeper would use the app's own DATABASE_URL, not the test database.
@@ -80,3 +83,28 @@ def client(db_session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
         del app.dependency_overrides[get_db]
     else:
         app.dependency_overrides[get_db] = previous_override
+
+
+@pytest.fixture
+def service_headers(db_session_factory: sessionmaker[Session]) -> dict[str, str]:
+    """The headers of a request from the website, acting for nobody."""
+    with db_session_factory() as db:
+        return {"Authorization": f"Bearer {create_service_key(db, 'web')}"}
+
+
+@pytest.fixture
+def create_user(db_session_factory: sessionmaker[Session]) -> Callable[..., UUID]:
+    """Save a user and return their id."""
+
+    def create(username: str, provider_user_id: str | None = None) -> UUID:
+        with db_session_factory() as db:
+            user = User(
+                provider="github",
+                provider_user_id=provider_user_id or username,
+                display_name=username,
+            )
+            db.add(user)
+            db.commit()
+            return user.id
+
+    return create

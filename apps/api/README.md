@@ -31,8 +31,25 @@ The API runs at `http://localhost:8000`. Interactive API documentation is availa
 - `POST /v1/runs/status` — Called by the gateway to check whether a run has ended. Returns the run's status and changes nothing
 - `POST /v1/runs/report` — Called by the gateway when an agent submits its report. A valid report completes the run and is scored; an invalid one returns the errors to fix
 
+These endpoints are called by the website with a service key, in the header `Authorization: Bearer <key>`. The key endpoints also need `X-Perturvia-User-Id`, the id of the user the request is for:
+
+- `POST /v1/users` — Called when someone signs in. Creates the user (201) or updates their name (200). Returns 403 if a new user isn't invited or the account is disabled
+- `POST /v1/keys` — Create a personal API key. The key is only returned once. A user can have at most 10 active keys
+- `GET /v1/keys` — List the user's keys, newest first
+- `DELETE /v1/keys/{key_id}` — Revoke one of the user's keys
+
+## Commands
+
+Run these in `apps/api` with `DATABASE_URL` set, or in the container with `docker compose exec api` in front:
+
+- `uv run python -m app.keys create-service --name web` — Create a service key and print it once
+- `uv run python -m app.keys revoke --prefix pvk_ab12` — Revoke the service key that starts with these 8 characters
+- `uv run python -m app.keys disable-user --name <username>` — Disable a user, so their keys stop working and the website can't act for them. If several users have the same name, use `--github-id <id>` instead
+
 ## Configuration
 
+- `PERTURVIA_SIGNUP` — Who can create an account: `invite` (the default) or `open`. Any other value means `invite`
+- `PERTURVIA_ALLOWED_USERS` — GitHub usernames that may create an account in invite mode, separated by commas. Upper and lower case are the same. Empty by default, so nobody new can sign up. Existing users aren't affected
 - `PERTURVIA_GATEWAY_PUBLIC_URL` — Base URL used in the gateway URLs of new runs. Defaults to `http://localhost:8100`
 - `PERTURVIA_INACTIVE_AFTER_S` — Seconds a running gateway run may go without a connect or a span batch before it is ended as `no_report`. Must be positive. Defaults to `600`
 - `PERTURVIA_SWEEPER_ENABLED` — Set to `false` to turn off the background loop that ends inactive and expired runs every 60 seconds. On by default

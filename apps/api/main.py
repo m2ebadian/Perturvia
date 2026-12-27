@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database.dependencies import get_db
 from app.models.agent import Agent, ToolTrace
-from app.routers import runs, traces
+from app.routers import api_keys, runs, traces, users
 from app.schemas.agent import AgentCreate, AgentRead
 from app.schemas.run_metrics import RunMetricsRead
 from app.schemas.tool_trace import ToolTraceCreate, ToolTraceRead
@@ -36,6 +36,8 @@ app = FastAPI(title="Perturvia API", lifespan=lifespan)
 app.router.route_class = StrictJSONRoute
 app.include_router(runs.router)
 app.include_router(traces.router)
+app.include_router(users.router)
+app.include_router(api_keys.router)
 
 
 @app.get("/health")

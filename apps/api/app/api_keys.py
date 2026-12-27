@@ -5,6 +5,7 @@ import secrets
 from sqlalchemy.orm import Session
 
 from app.models.api_key import ApiKey
+from app.models.user import User
 from app.run_tokens import hash_token
 
 KEY_PREFIX = "pvk_"
@@ -31,3 +32,21 @@ def create_service_key(db: Session, name: str) -> str:
     db.add(ApiKey(kind="service", name=name, prefix=display_prefix(key), key_hash=hash_token(key)))
     db.commit()
     return key
+
+
+def create_personal_key(db: Session, user: User, name: str) -> tuple[ApiKey, str]:
+    """Save a new personal key for the user, and return its row and the key.
+
+    This is the only time the key is available. It can't be recovered later.
+    """
+    key = generate_key()
+    api_key = ApiKey(
+        kind="personal",
+        user_id=user.id,
+        name=name,
+        prefix=display_prefix(key),
+        key_hash=hash_token(key),
+    )
+    db.add(api_key)
+    db.commit()
+    return api_key, key
