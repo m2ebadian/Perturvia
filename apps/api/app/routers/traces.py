@@ -8,8 +8,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import optional_user
 from app.database.dependencies import get_db
 from app.models.trace import Span, Trace
+from app.models.user import User
 from app.schemas.trace import (
     SpanBatch,
     SpanBatchResult,
@@ -20,6 +22,7 @@ from app.schemas.trace import (
     TraceUpdate,
 )
 from app.strict_json import StrictJSONRoute
+from app.visibility import visible_to
 
 router = APIRouter(prefix="/v1/traces", tags=["traces"], route_class=StrictJSONRoute)
 
@@ -30,8 +33,14 @@ def _constraint_name(exc: IntegrityError) -> str | None:
 
 
 @router.post("", response_model=TraceRead, status_code=201)
-def create_trace(trace: TraceCreate, db: Annotated[Session, Depends(get_db)]):
+def create_trace(
+    trace: TraceCreate,
+    user: Annotated[User | None, Depends(optional_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
     new_trace = Trace(**trace.model_dump(exclude_none=True))
+    if user is not None:
+        new_trace.user_id = user.id
     if new_trace.started_at is None:
         new_trace.started_at = datetime.now(UTC)
     db.add(new_trace)
@@ -118,12 +127,13 @@ def set_trace_outcome(
 
 @router.get("", response_model=list[TraceRead])
 def list_traces(
+    user: Annotated[User | None, Depends(optional_user)],
     db: Annotated[Session, Depends(get_db)],
     agent_id: UUID | None = None,
     experiment_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    query = select(Trace)
+    query = select(Trace).where(visible_to(user))
     if agent_id is not None:
         query = query.where(Trace.agent_id == agent_id)
     if experiment_id is not None:
@@ -133,8 +143,13 @@ def list_traces(
 
 
 @router.get("/{trace_id}", response_model=TraceDetail)
-def get_trace(trace_id: UUID, db: Annotated[Session, Depends(get_db)]):
-    trace = db.get(Trace, trace_id)
+def get_trace(
+    trace_id: UUID,
+    user: Annotated[User | None, Depends(optional_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    trace = db.scalar(select(Trace).where(Trace.id == trace_id, visible_to(user)))
     if trace is None:
+        # The same answer for a hidden run, so its existence isn't revealed.
         raise HTTPException(status_code=404, detail="Trace not found")
     return trace

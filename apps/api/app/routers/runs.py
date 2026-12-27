@@ -11,9 +11,11 @@ from jsonschema import Draft202012Validator, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth import require_service_key, require_user
 from app.benchmarks import Benchmark, load_benchmarks
 from app.database.dependencies import get_db
 from app.models.trace import Span, Trace
+from app.models.user import User
 from app.run_tokens import generate_token, hash_token, mask_token
 from app.schemas.run import (
     ReportResult,
@@ -24,7 +26,9 @@ from app.schemas.run import (
     RunReport,
     RunStatus,
     RunStatusCheck,
+    RunUpdate,
 )
+from app.schemas.trace import TraceRead
 from app.scoring import score_run
 from app.strict_json import StrictJSONRoute
 
@@ -52,13 +56,18 @@ def _gateway_url(token: str) -> str:
 
 
 @router.post("", response_model=RunCreated, status_code=201)
-def create_run(run: RunCreate, db: Annotated[Session, Depends(get_db)]):
+def create_run(
+    run: RunCreate,
+    user: Annotated[User, Depends(require_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
     benchmark = BENCHMARKS.get(run.benchmark)
     if benchmark is None:
         raise HTTPException(status_code=422, detail="Unknown benchmark")
 
     token = generate_token()
     trace = Trace(
+        user_id=user.id,
         task=benchmark.task,
         status="pending",
         seed=secrets.randbelow(2**53) if run.seed is None else run.seed,
@@ -78,6 +87,26 @@ def create_run(run: RunCreate, db: Annotated[Session, Depends(get_db)]):
         expires_at=trace.token_expires_at,
         gateway_url=_gateway_url(token),
     )
+
+
+# Only through the website, so a leaked personal key can't publish private runs.
+@router.patch("/{run_id}", response_model=TraceRead, dependencies=[Depends(require_service_key)])
+def update_run(
+    run_id: UUID,
+    body: RunUpdate,
+    user: Annotated[User, Depends(require_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    trace = db.scalar(select(Trace).where(Trace.id == run_id, Trace.user_id == user.id))
+    if trace is None:
+        # The same answer for someone else's run, so its existence isn't revealed.
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    trace.is_public = body.is_public
+    db.commit()
+    db.refresh(trace)
+
+    return trace
 
 
 def _refuse(token: str, reason: str) -> NoReturn:

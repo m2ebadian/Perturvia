@@ -26,17 +26,18 @@ The API runs at `http://localhost:8000`. Interactive API documentation is availa
 - `POST /traces` — Store an MCP tool execution trace
 - `GET /traces?run_id=<uuid>` — Retrieve traces for a run
 - `GET /runs/{run_id}/metrics` — Reliability metrics for a run
-- `POST /v1/runs` — Create a run for a benchmark and get its gateway URL. The URL contains the run token and is only returned once
+- `POST /v1/runs` — Create a run for a benchmark and get its gateway URL. The URL contains the run token and is only returned once. Needs a user: a personal key, or a service key with `X-Perturvia-User-Id`. The run belongs to that user and is private
 - `POST /v1/runs/connect` — Called by the gateway when an agent connects. Exchanges the run token for the run's settings
 - `POST /v1/runs/status` — Called by the gateway to check whether a run has ended. Returns the run's status and changes nothing
 - `POST /v1/runs/report` — Called by the gateway when an agent submits its report. A valid report completes the run and is scored; an invalid one returns the errors to fix
 
-These endpoints are called by the website with a service key, in the header `Authorization: Bearer <key>`. The key endpoints also need `X-Perturvia-User-Id`, the id of the user the request is for:
+These endpoints are called by the website with a service key, in the header `Authorization: Bearer <key>`. All except `POST /v1/users` also need `X-Perturvia-User-Id`, the id of the user the request is for:
 
 - `POST /v1/users` — Called when someone signs in. Creates the user (201) or updates their name (200). Returns 403 if a new user isn't invited or the account is disabled
 - `POST /v1/keys` — Create a personal API key. The key is only returned once. A user can have at most 10 active keys
 - `GET /v1/keys` — List the user's keys, newest first
 - `DELETE /v1/keys/{key_id}` — Revoke one of the user's keys
+- `PATCH /v1/runs/{run_id}` — Make one of the user's runs public or private, with `{"is_public": true}` or `false`. Returns 404 for anyone else's run
 
 ## Commands
 

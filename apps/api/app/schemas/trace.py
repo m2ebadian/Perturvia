@@ -53,6 +53,7 @@ class TraceRead(BaseModel):
     outcome: dict[str, Any] | None
     report: dict[str, Any] | None
     end_reason: EndReason | None
+    is_public: bool
     started_at: datetime | None
     ended_at: datetime | None
 

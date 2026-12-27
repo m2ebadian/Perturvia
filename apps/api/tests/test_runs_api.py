@@ -28,6 +28,12 @@ VALID_REPORT = {
 }
 
 
+@pytest.fixture(autouse=True)
+def act_for_a_user(client, service_headers, create_user):
+    """Send every request as the website acting for one user."""
+    client.headers.update({**service_headers, "X-Perturvia-User-Id": str(create_user("ann"))})
+
+
 def create_run(client, **fields):
     response = client.post("/v1/runs", json={"benchmark": BENCHMARK, **fields})
     assert response.status_code == 201, response.text

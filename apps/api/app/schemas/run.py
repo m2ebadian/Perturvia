@@ -25,6 +25,11 @@ class RunCreated(BaseModel):
     gateway_url: str  # contains the token; returned only here
 
 
+class RunUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_public: bool
+
+
 class RunConnect(BaseModel):
     token: str
     agent_name: AgentName
