@@ -34,7 +34,7 @@ from mcp_types import (
 from perturvia.faults import run_with_fault
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
@@ -380,6 +380,12 @@ class AgentEndpoint:
         rejection = await self._security.validate_request(Request(scope))
         if rejection is not None:
             await rejection(scope, receive, send)
+            return
+
+        # Clients close their session after the run has ended. It is no use to anyone by
+        # then, and asking the API would only turn this into a 404.
+        if scope["method"] == "DELETE" and not self._runs.is_connected(path_params["run_token"]):
+            await Response(status_code=204)(scope, receive, send)
             return
 
         try:
