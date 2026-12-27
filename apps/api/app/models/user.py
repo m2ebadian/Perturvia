@@ -20,3 +20,5 @@ class User(Base):
     # The GitHub username, shown on the website.
     display_name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the account was disabled. Its personal keys stop working.
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

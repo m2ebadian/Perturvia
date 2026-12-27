@@ -45,6 +45,10 @@ def require_api_key(
         _refuse(f"unknown key {display_prefix(key)}")
     if api_key.revoked_at is not None:
         _refuse(f"revoked key {api_key.prefix}")
+    if api_key.user_id is not None:
+        owner = db.get(User, api_key.user_id)
+        if owner.disabled_at is not None:
+            _refuse(f"disabled user, key {api_key.prefix}")
 
     api_key.last_used_at = func.now()
     db.commit()
@@ -79,4 +83,13 @@ def current_user(
     user = db.get(User, x_perturvia_user_id)
     if user is None:
         raise HTTPException(status_code=403, detail="Unknown user")
+    if user.disabled_at is not None:
+        raise HTTPException(status_code=403, detail="This account is disabled")
+    return user
+
+
+def require_user(user: Annotated[User | None, Depends(current_user)]) -> User:
+    """Return the user the request is for, or raise a 403 if there isn't one."""
+    if user is None:
+        raise HTTPException(status_code=403, detail="This endpoint needs a user")
     return user
