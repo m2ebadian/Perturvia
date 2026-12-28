@@ -3,11 +3,12 @@
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, or_
+from sqlalchemy import ColumnElement, and_, or_
 from sqlalchemy.orm import Session
 
 from app.models.trace import Trace
 from app.models.user import User
+from app.schemas.trace import TraceScope
 
 
 def visible_to(user: User | None) -> ColumnElement[bool]:
@@ -18,6 +19,22 @@ def visible_to(user: User | None) -> ColumnElement[bool]:
     # A run without an owner matches no user, so it is only seen if it's public.
     return or_(is_public, Trace.user_id == user.id)
 
+
+def in_scope(user: User | None, scope: TraceScope) -> ColumnElement[bool]:
+    """Return the query condition for the runs this user may see in this scope."""
+    visible = visible_to(user)
+    if scope == "mine":
+        if user is None:
+            # Comparing with None would match every run without an owner.
+            raise ValueError("The scope 'mine' needs a user")
+        return and_(visible, Trace.user_id == user.id)
+    if scope == "public":
+        return and_(visible, Trace.is_public.is_(True))
+    return visible
+
+def is_owned_by(trace: Trace, user: User | None) -> bool:
+    """Return True if the trace is owned by the user."""
+    return user is not None and trace.user_id == user.id
 
 def owned_trace(db: Session, trace_id: UUID, user: User, lock: bool = False) -> Trace:
     """Return the user's trace, or raise a 404 if it doesn't exist or isn't theirs."""
