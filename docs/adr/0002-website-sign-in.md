@@ -20,7 +20,8 @@
 
 - Better Auth with no database, GitHub provider only.
 - After GitHub sign-in, the website's server calls `POST /v1/users` with its service key. On 403 it shows "Perturvia is invite-only for now" and creates no session.
-- The encrypted session cookie holds only the Perturvia user id and display name.
+- The website calls `POST /v1/users` once per sign-in, from Better Auth's session-create hook, and stores the returned Perturvia user id and display name in the encrypted session cookie, marked `input: false` so the browser can't change them.
+- Besides what Better Auth needs itself (its own ids, a session token, timestamps and a placeholder email), the cookie holds no GitHub token, real email or IP address.
 - Every API call for a user goes from the website's server, with the service key and that user id.
 
 ## Consequences
@@ -28,4 +29,4 @@
 - A session can't be ended on the server before its cookie expires. The API still checks `disabled_at` on every request, so a disabled user is locked out anyway.
 - New secrets for the website: `BETTER_AUTH_SECRET`, and a GitHub OAuth app's client id and secret.
 - A new dependency: `better-auth`.
-- Session length is decided in the #62 spec.
+- A session lasts a fixed 7 days from sign-in. Activity doesn't extend it, so people sign in again weekly.
