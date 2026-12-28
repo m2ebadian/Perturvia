@@ -31,6 +31,7 @@ from app.schemas.run import (
 from app.schemas.trace import TraceRead
 from app.scoring import score_run
 from app.strict_json import StrictJSONRoute
+from app.visibility import with_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ def update_run(
     db.commit()
     db.refresh(trace)
 
-    return trace
+    return with_ownership(trace, user)
 
 
 def _refuse(token: str, reason: str) -> NoReturn:

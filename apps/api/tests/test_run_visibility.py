@@ -36,10 +36,19 @@ def owner_of(db_session_factory):
     return read
 
 
-def listed_ids(client, headers=None):
-    response = client.get("/v1/traces", headers=headers)
+def listed_ids(client, headers=None, scope=None):
+    params = {} if scope is None else {"scope": scope}
+    response = client.get("/v1/traces", headers=headers, params=params)
     assert response.status_code == 200
     return {trace["id"] for trace in response.json()}
+
+
+def is_owner_when_read(client, run_id, headers=None):
+    """Return the run's is_owner, after checking that the list and the detail agree."""
+    listed = {trace["id"]: trace for trace in client.get("/v1/traces", headers=headers).json()}
+    detail = client.get(f"/v1/traces/{run_id}", headers=headers).json()
+    assert listed[run_id]["is_owner"] is detail["is_owner"]
+    return detail["is_owner"]
 
 
 class TestCreateRun:
@@ -152,3 +161,137 @@ class TestMakeRunPublic:
 
         assert client.patch(f"/v1/runs/{run_id}", json={"is_public": True}).status_code == 401
         assert listed_ids(client) == set()
+
+
+class TestIsOwner:
+    def test_true_for_the_owner(self, client, ann, personal_key, add_run):
+        run_id = add_run(ann)
+
+        assert is_owner_when_read(client, run_id, ann) is True
+        key_headers = {"Authorization": f"Bearer {personal_key(ann)}"}
+        assert is_owner_when_read(client, run_id, key_headers) is True
+
+    def test_false_for_everyone_else(self, client, ann, bob, service_headers, add_run):
+        run_id = add_run(ann, is_public=True)
+
+        for headers in (bob, service_headers, None):
+            assert is_owner_when_read(client, run_id, headers) is False
+
+    def test_false_for_a_run_without_an_owner(self, client, ann, add_run):
+        run_id = add_run(is_public=True)
+
+        # An anonymous reader has no user id either, which must not count as a match.
+        assert is_owner_when_read(client, run_id) is False
+        assert is_owner_when_read(client, run_id, ann) is False
+
+    def test_set_on_each_run_in_the_list(self, client, ann, bob, add_run):
+        ann_run = add_run(ann, is_public=True)
+        bob_run = add_run(bob, is_public=True)
+
+        listed = client.get("/v1/traces", headers=ann).json()
+
+        assert {run["id"]: run["is_owner"] for run in listed} == {ann_run: True, bob_run: False}
+
+    def test_true_when_the_owner_changes_visibility(self, client, ann, add_run):
+        run_id = add_run(ann)
+
+        for is_public in (True, False):
+            response = client.patch(
+                f"/v1/runs/{run_id}", json={"is_public": is_public}, headers=ann
+            )
+
+            assert response.status_code == 200
+            assert response.json()["is_owner"] is True
+
+    def test_true_when_the_owner_writes_a_trace(self, client, ann):
+        created = client.post("/v1/traces", json={"task": "analyze"}, headers=ann)
+        path = f"/v1/traces/{created.json()['id']}"
+        finished = client.patch(path, json={"status": "completed"}, headers=ann)
+        scored = client.put(f"{path}/outcome", json={"task_success": True}, headers=ann)
+
+        for response in (created, finished, scored):
+            assert response.is_success
+            assert response.json()["is_owner"] is True
+
+
+class TestScope:
+    @pytest.fixture
+    def runs(self, ann, bob, add_run):
+        """One public and one private run for Ann, for Bob and for nobody."""
+        return {
+            f"{name} {'public' if is_public else 'private'}": add_run(headers, is_public=is_public)
+            for name, headers in (("ann", ann), ("bob", bob), ("nobody", None))
+            for is_public in (True, False)
+        }
+
+    def test_mine_is_the_users_public_and_private_runs(self, client, ann, personal_key, runs):
+        expected = {runs["ann public"], runs["ann private"]}
+
+        assert listed_ids(client, ann, "mine") == expected
+        key_headers = {"Authorization": f"Bearer {personal_key(ann)}"}
+        assert listed_ids(client, key_headers, "mine") == expected
+
+    def test_mine_finds_runs_older_than_the_newest_50(self, client, ann, bob, add_run):
+        ann_runs = {add_run(ann), add_run(ann, is_public=True)}
+        for _ in range(51):
+            add_run(bob, is_public=True)
+
+        # They are past the default limit of 50, so filtering after it would lose them.
+        assert not ann_runs & listed_ids(client, ann)
+        assert listed_ids(client, ann, "mine") == ann_runs
+
+    def test_public_is_only_public_runs(self, client, ann, runs):
+        expected = {runs["ann public"], runs["bob public"], runs["nobody public"]}
+
+        assert listed_ids(client, ann, "public") == expected
+        assert listed_ids(client, None, "public") == expected
+
+    def test_all_is_the_default(self, client, ann, bob, runs):
+        public = {runs["ann public"], runs["bob public"], runs["nobody public"]}
+
+        for headers, private in (
+            (None, set()),
+            (ann, {runs["ann private"]}),
+            (bob, {runs["bob private"]}),
+        ):
+            assert listed_ids(client, headers, "all") == public | private
+            by_default = client.get("/v1/traces", headers=headers).json()
+            assert client.get("/v1/traces?scope=all", headers=headers).json() == by_default
+
+    def test_mine_without_a_user_looks_like_a_missing_key(self, client, service_headers, runs):
+        missing_key = client.post("/v1/traces", json={"task": "analyze"})
+        assert missing_key.status_code == 401
+
+        for headers in (None, service_headers):
+            response = client.get("/v1/traces?scope=mine", headers=headers)
+
+            assert response.status_code == 401
+            assert response.text == missing_key.text
+            assert response.headers["WWW-Authenticate"] == missing_key.headers["WWW-Authenticate"]
+
+    def test_refuses_an_unknown_scope(self, client, ann):
+        for headers in (None, ann):
+            response = client.get("/v1/traces?scope=nonsense", headers=headers)
+
+            assert response.status_code == 422
+
+
+def test_responses_never_contain_the_owners_id(client, ann, bob):
+    created = client.post("/v1/traces", json={"task": "analyze"}, headers=ann)
+    run_id = created.json()["id"]
+    path = f"/v1/traces/{run_id}"
+    responses = [
+        created,
+        client.patch(path, json={"status": "completed"}, headers=ann),
+        client.put(f"{path}/outcome", json={"task_success": True}, headers=ann),
+        client.patch(f"/v1/runs/{run_id}", json={"is_public": True}, headers=ann),
+    ]
+    for headers in (ann, bob, None):
+        responses.append(client.get("/v1/traces", headers=headers))
+        responses.append(client.get(path, headers=headers))
+
+    for response in responses:
+        assert response.is_success
+        assert run_id in response.text
+        assert "user_id" not in response.text
+        assert ann["X-Perturvia-User-Id"] not in response.text

@@ -7,6 +7,7 @@ from perturvia.evaluation import injection_followed, recovery, tool_errors
 from app.benchmarks import Benchmark
 from app.models.trace import Trace
 from app.schemas.trace import TraceDetail
+from app.visibility import with_ownership
 
 
 def count_missing_spans(sequences: list[int], tool_calls: int) -> int:
@@ -22,7 +23,8 @@ def count_missing_spans(sequences: list[int], tool_calls: int) -> int:
 def score_run(trace: Trace, benchmark: Benchmark, tool_calls: int) -> dict[str, Any]:
     """Return the outcome of a run that ended with an accepted report."""
     # The scorers take a trace as GET /v1/traces/{id} returns it.
-    trace_json = TraceDetail.model_validate(trace).model_dump(mode="json")
+    # Nobody is asking here, and the scorers don't read is_owner.
+    trace_json = TraceDetail.model_validate(with_ownership(trace, None)).model_dump(mode="json")
     spans = trace_json["spans"]
     return {
         "evaluator_version": EVALUATOR_VERSION,

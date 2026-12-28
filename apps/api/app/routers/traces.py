@@ -19,10 +19,11 @@ from app.schemas.trace import (
     TraceDetail,
     TraceOutcomeUpdate,
     TraceRead,
+    TraceScope,
     TraceUpdate,
 )
 from app.strict_json import StrictJSONRoute
-from app.visibility import owned_trace, visible_to
+from app.visibility import in_scope, owned_trace, visible_to, with_ownership
 
 router = APIRouter(prefix="/v1/traces", tags=["traces"], route_class=StrictJSONRoute)
 
@@ -55,7 +56,7 @@ def create_trace(
 
     db.refresh(new_trace)
 
-    return new_trace
+    return with_ownership(new_trace, user)
 
 
 def _check_users_trace(db: Session, trace_id: UUID, user: User) -> None:
@@ -126,7 +127,7 @@ def finish_trace(
     db.commit()
     db.refresh(trace)
 
-    return trace
+    return with_ownership(trace, user)
 
 
 @router.put("/{trace_id}/outcome", response_model=TraceRead)
@@ -147,24 +148,33 @@ def set_trace_outcome(
     db.commit()
     db.refresh(trace)
 
-    return trace
+    return with_ownership(trace, user)
 
 
 @router.get("", response_model=list[TraceRead])
 def list_traces(
     user: Annotated[User | None, Depends(optional_user)],
     db: Annotated[Session, Depends(get_db)],
+    scope: TraceScope = "all",
     agent_id: UUID | None = None,
     experiment_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    query = select(Trace).where(visible_to(user))
+    if scope == "mine" and user is None:
+        # The same answer as for a missing key, because signing in is what's needed.
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid API key",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    query = select(Trace).where(in_scope(user, scope))
     if agent_id is not None:
         query = query.where(Trace.agent_id == agent_id)
     if experiment_id is not None:
         query = query.where(Trace.experiment_id == experiment_id)
     query = query.order_by(Trace.created_at.desc(), Trace.id.desc()).limit(limit)
-    return db.scalars(query).all()
+    return [with_ownership(trace, user) for trace in db.scalars(query)]
 
 
 @router.get("/{trace_id}", response_model=TraceDetail)
@@ -177,4 +187,4 @@ def get_trace(
     if trace is None:
         # The same answer for a hidden run, so its existence isn't revealed.
         raise HTTPException(status_code=404, detail="Trace not found")
-    return trace
+    return with_ownership(trace, user)

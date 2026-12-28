@@ -14,6 +14,7 @@ from pydantic import (
 
 TraceStatus = Literal["pending", "running", "completed", "failed", "no_report", "expired"]
 EndReason = Literal["report", "invalid_report", "inactive", "token_expired"]
+TraceScope = Literal["all", "mine", "public"]
 SpanKind = Literal["agent", "llm", "tool"]
 SpanStatus = Literal["ok", "error"]
 
@@ -54,6 +55,8 @@ class TraceRead(BaseModel):
     report: dict[str, Any] | None
     end_reason: EndReason | None
     is_public: bool
+    # Whether the run belongs to the user who asks. Set by with_ownership.
+    is_owner: bool
     started_at: datetime | None
     ended_at: datetime | None
 
