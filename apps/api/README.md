@@ -34,10 +34,15 @@ A missing or invalid key gets a 401. "Needs a user" below means a personal key, 
 - `POST /v1/runs/connect` — Called by the gateway when an agent connects. Exchanges the run token for the run's settings
 - `POST /v1/runs/status` — Called by the gateway to check whether a run has ended. Returns the run's status and changes nothing
 - `POST /v1/runs/report` — Called by the gateway when an agent submits its report. A valid report completes the run and is scored; an invalid one returns the errors to fix
-- `GET /v1/traces` and `GET /v1/traces/{trace_id}` — Read runs and SDK traces: the public ones, plus the user's own. A hidden one returns 404
+- `GET /v1/traces` and `GET /v1/traces/{trace_id}` — Read runs and SDK traces: the public ones, plus the user's own. A hidden one returns 404. `GET /v1/traces` takes a `scope`:
+  - `all` (the default) — The public runs, plus the user's own
+  - `mine` — Only the user's runs, public and private. Returns 401 without a user
+  - `public` — Only public runs, including the user's own public ones
 - `POST /v1/traces` — Start an SDK trace. Needs a user, who becomes its owner
 - `PATCH /v1/traces/{trace_id}` and `PUT /v1/traces/{trace_id}/outcome` — Finish or score an SDK trace. Needs its owner. Gateway runs return 409
 - `POST /v1/traces/{trace_id}/spans` — Add spans. SDK traces need their owner. Gateway runs need a service key that acts for nobody
+
+Every run and trace is returned with `is_owner`, which is `true` if it belongs to the user the request is for, and `false` without a user. The owner's id is never returned.
 
 `connect`, `status` and `report` need a service key as well as the run token.
 

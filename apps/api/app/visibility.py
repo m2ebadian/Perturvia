@@ -32,9 +32,18 @@ def in_scope(user: User | None, scope: TraceScope) -> ColumnElement[bool]:
         return and_(visible, Trace.is_public.is_(True))
     return visible
 
+
 def is_owned_by(trace: Trace, user: User | None) -> bool:
     """Return True if the trace is owned by the user."""
     return user is not None and trace.user_id == user.id
+
+
+def with_ownership(trace: Trace, user: User | None) -> Trace:
+    """Set is_owner on the trace for this user, so it can be returned as a TraceRead."""
+    # A plain attribute, not a column: it depends on who asks and is never stored.
+    trace.is_owner = is_owned_by(trace, user)
+    return trace
+
 
 def owned_trace(db: Session, trace_id: UUID, user: User, lock: bool = False) -> Trace:
     """Return the user's trace, or raise a 404 if it doesn't exist or isn't theirs."""
