@@ -1,4 +1,5 @@
 export type TraceStatus = "pending" | "running" | "completed" | "failed" | "no_report" | "expired";
+export type TraceScope = "all" | "mine" | "public";
 export type EndReason = "report" | "invalid_report" | "inactive" | "token_expired";
 export type SpanKind = "agent" | "llm" | "tool";
 export type SpanStatus = "ok" | "error";

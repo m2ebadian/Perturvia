@@ -3,8 +3,14 @@ import type { CreateAgentRequest } from "@/features/agents/types";
 import { ApiError } from "@/lib/api/api-error";
 import { SignInRequiredError } from "@/lib/api/request";
 import { ApiUnavailableError } from "@/lib/api/user";
+import { refuseOtherOrigins } from "@/lib/origin";
 
 export async function POST(request: Request) {
+  const refusal = refuseOtherOrigins(request);
+  if (refusal !== null) {
+    return refusal;
+  }
+
   let data: CreateAgentRequest;
 
   try {

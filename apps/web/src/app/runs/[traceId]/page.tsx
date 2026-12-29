@@ -3,21 +3,19 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { OutcomeSummary } from "@/features/traces/components/outcome-summary";
 import { SpanTimeline } from "@/features/traces/components/span-timeline";
+import { VisibilityCard } from "@/features/traces/components/visibility-card";
 import { formatDuration, formatStartedAt, traceDurationMs } from "@/features/traces/format";
 import { parseOutcome } from "@/features/traces/outcome";
 import { statusLabel, statusVariant } from "@/features/traces/status";
 import { buildSpanTree, flattenTree } from "@/features/traces/tree";
 import { getTrace } from "@/lib/api/trace";
+import { isUuid } from "@/lib/uuid";
 
 export const dynamic = "force-dynamic";
 
-// Any 8-4-4-4-12 hex string. Deliberately not version-specific: the API accepts
-// any UUID, and some trace IDs don't carry a standard version digit.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export default async function TracePage({ params }: PageProps<"/runs/[traceId]">) {
   const { traceId } = await params;
-  if (!UUID_PATTERN.test(traceId)) {
+  if (!isUuid(traceId)) {
     notFound();
   }
 
@@ -78,6 +76,8 @@ export default async function TracePage({ params }: PageProps<"/runs/[traceId]">
           </details>
         )}
       </header>
+
+      {trace.can_publish && <VisibilityCard runId={trace.id} isPublic={trace.is_public} />}
 
       {trace.outcome !== null && (
         <section className="mb-8">
