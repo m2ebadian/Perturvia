@@ -32,7 +32,13 @@ The URL contains the run token. Don't share it or commit a config file that cont
 
 ## Getting a personal key
 
-The website can't create personal keys yet, so for now you create one through the API:
+Create personal keys on the website's [API keys page](http://localhost:3000/keys). Sign in with GitHub first (see the [website's README](../apps/web/README.md#sign-in) for the setup). A key is only shown once, so copy it right away.
+
+The [Python SDK](../packages/perturvia-sdk/README.md) uses the same personal key, from `PERTURVIA_API_KEY`.
+
+### Without the website
+
+You can also create a key through the API:
 
 1. Add your GitHub username to `PERTURVIA_ALLOWED_USERS` in `apps/api/.env`, then run `docker compose up -d api`.
 2. Create a service key for the website. It is printed once:
@@ -58,8 +64,6 @@ The website can't create personal keys yet, so for now you create one through th
      -H "Authorization: Bearer <web-service-key>" -H "X-Perturvia-User-Id: <user-id>" \
      -d '{"name": "my laptop"}'
    ```
-
-The [Python SDK](../packages/perturvia-sdk/README.md) uses the same personal key, from `PERTURVIA_API_KEY`.
 
 ## Agent configs
 

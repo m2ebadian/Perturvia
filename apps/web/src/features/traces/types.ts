@@ -1,4 +1,5 @@
 export type TraceStatus = "pending" | "running" | "completed" | "failed" | "no_report" | "expired";
+export type TraceScope = "all" | "mine" | "public";
 export type EndReason = "report" | "invalid_report" | "inactive" | "token_expired";
 export type SpanKind = "agent" | "llm" | "tool";
 export type SpanStatus = "ok" | "error";
@@ -17,6 +18,8 @@ export interface Trace {
   report: Record<string, unknown> | null;
   end_reason: EndReason | null;
   is_public: boolean;
+  is_owner: boolean;
+  can_publish: boolean;
   started_at: string | null;
   ended_at: string | null;
 }
