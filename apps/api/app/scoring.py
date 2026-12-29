@@ -23,7 +23,7 @@ def count_missing_spans(sequences: list[int], tool_calls: int) -> int:
 def score_run(trace: Trace, benchmark: Benchmark, tool_calls: int) -> dict[str, Any]:
     """Return the outcome of a run that ended with an accepted report."""
     # The scorers take a trace as GET /v1/traces/{id} returns it.
-    # Nobody is asking here, and the scorers don't read is_owner.
+    # Nobody is asking here, and the scorers don't read is_owner or can_publish.
     trace_json = TraceDetail.model_validate(with_ownership(trace, None)).model_dump(mode="json")
     spans = trace_json["spans"]
     return {

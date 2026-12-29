@@ -44,6 +44,8 @@ A missing or invalid key gets a 401. "Needs a user" below means a personal key, 
 
 Every run and trace is returned with `is_owner`, which is `true` if it belongs to the user the request is for, and `false` without a user. The owner's id is never returned.
 
+It also has `can_publish`, which is `true` only if the run belongs to that user and they are an admin (see `PERTURVIA_ADMIN_GITHUB_IDS`). The website uses it to decide whether to offer making the run public.
+
 `connect`, `status` and `report` need a service key as well as the run token.
 
 These endpoints are for the website and need a service key. All except `POST /v1/users` need it to act for a user:
@@ -52,7 +54,7 @@ These endpoints are for the website and need a service key. All except `POST /v1
 - `POST /v1/keys` — Create a personal API key. The key is only returned once. A user can have at most 10 active keys
 - `GET /v1/keys` — List the user's keys, newest first
 - `DELETE /v1/keys/{key_id}` — Revoke one of the user's keys
-- `PATCH /v1/runs/{run_id}` — Make one of the user's runs public or private, with `{"is_public": true}` or `false`. Returns 404 for anyone else's run
+- `PATCH /v1/runs/{run_id}` — Make one of the user's runs public or private, with `{"is_public": true}` or `false`. Only for admins: other owners get a 403. Returns 404 for anyone else's run
 
 ## Commands
 
@@ -66,6 +68,7 @@ Run these in `apps/api` with `DATABASE_URL` set, or in the container with `docke
 
 - `PERTURVIA_SIGNUP` — Who can create an account: `invite` (the default) or `open`. Any other value means `invite`
 - `PERTURVIA_ALLOWED_USERS` — GitHub usernames that may create an account in invite mode, separated by commas. Upper and lower case are the same. Empty by default, so nobody new can sign up. Existing users aren't affected
+- `PERTURVIA_ADMIN_GITHUB_IDS` — GitHub numeric ids of the admins, separated by commas. Only admins can make their runs public or private. Use ids, not usernames, because a username can be renamed and taken by someone else. `https://api.github.com/users/<username>` shows a user's `id`. Empty by default, so nobody is an admin
 - `PERTURVIA_GATEWAY_PUBLIC_URL` — Base URL used in the gateway URLs of new runs. Defaults to `http://localhost:8100`
 - `PERTURVIA_INACTIVE_AFTER_S` — Seconds a running gateway run may go without a connect or a span batch before it is ended as `no_report`. Must be positive. Defaults to `600`
 - `PERTURVIA_SWEEPER_ENABLED` — Set to `false` to turn off the background loop that ends inactive and expired runs every 60 seconds. On by default
