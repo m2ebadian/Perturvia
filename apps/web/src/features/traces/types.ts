@@ -17,6 +17,8 @@ export interface Trace {
   report: Record<string, unknown> | null;
   end_reason: EndReason | null;
   is_public: boolean;
+  is_owner: boolean;
+  can_publish: boolean;
   started_at: string | null;
   ended_at: string | null;
 }

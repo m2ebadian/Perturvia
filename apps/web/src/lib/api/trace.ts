@@ -1,6 +1,6 @@
 import type { Trace, TraceDetail } from "@/features/traces/types";
 import { ApiError } from "@/lib/api/api-error";
-import { API_URL } from "@/lib/api/config";
+import { fetchIfSignedIn } from "@/lib/api/request";
 
 export async function listTraces(params?: { agentId?: string; limit?: number }): Promise<Trace[]> {
   const query = new URLSearchParams();
@@ -12,9 +12,9 @@ export async function listTraces(params?: { agentId?: string; limit?: number }):
   }
 
   const queryString = query.toString();
-  const url = `${API_URL}/v1/traces${queryString ? `?${queryString}` : ""}`;
+  const path = `/v1/traces${queryString ? `?${queryString}` : ""}`;
 
-  const response = await fetch(url, { cache: "no-store" });
+  const response = await fetchIfSignedIn(path, { cache: "no-store" });
   if (!response.ok) {
     throw new ApiError(`Failed to fetch traces: ${response.status}`, response.status);
   }
@@ -24,7 +24,7 @@ export async function listTraces(params?: { agentId?: string; limit?: number }):
 }
 
 export async function getTrace(traceId: string): Promise<TraceDetail | null> {
-  const response = await fetch(`${API_URL}/v1/traces/${encodeURIComponent(traceId)}`, {
+  const response = await fetchIfSignedIn(`/v1/traces/${encodeURIComponent(traceId)}`, {
     cache: "no-store",
   });
   if (response.status === 404) {

@@ -1,6 +1,7 @@
 import type { Agent, CreateAgentRequest } from "@/features/agents/types";
 import { ApiError } from "@/lib/api/api-error";
-import { API_URL, getWebKey } from "@/lib/api/config";
+import { API_URL } from "@/lib/api/config";
+import { fetchSignedInOnly } from "@/lib/api/request";
 
 export async function getAgents(): Promise<Agent[]> {
   const response = await fetch(`${API_URL}/agents`);
@@ -23,11 +24,10 @@ export async function getAgent(agentId: string): Promise<Agent> {
 }
 
 export async function createAgent(data: CreateAgentRequest): Promise<Agent> {
-  const response = await fetch(`${API_URL}/agents`, {
+  const response = await fetchSignedInOnly("/agents", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${getWebKey()}`,
     },
     body: JSON.stringify(data),
   });

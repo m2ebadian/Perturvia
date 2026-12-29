@@ -6,8 +6,9 @@ import { ApiUnavailableError, InviteOnlyError, registerUser } from "@/lib/api/us
 
 const SEVEN_DAYS_IN_SECONDS = 60 * 60 * 24 * 7;
 
-// Every Better Auth 1.7.32 route except the four the website uses: /sign-in/social,
-// /callback/:id, /get-session and /sign-out. Check this list when upgrading Better Auth.
+// Every Better Auth 1.7.32 route except the three the website uses: /sign-in/social,
+// /callback/:id and /sign-out. Check this list when upgrading Better Auth.
+// currentUser() reads the session on the server, which this list does not affect.
 const UNUSED_PATHS = [
   "/account-info",
   "/change-email",
@@ -16,6 +17,7 @@ const UNUSED_PATHS = [
   "/delete-user/callback",
   "/error",
   "/get-access-token",
+  "/get-session",
   "/link-social",
   "/list-accounts",
   "/list-sessions",
