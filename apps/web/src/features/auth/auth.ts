@@ -53,6 +53,9 @@ export const auth = betterAuth({
       }
     }),
   },
+  onAPIError: {
+    errorURL: "/sign-in",
+  },
   socialProviders: {
     github: {
       // Empty when unset, so the site still builds and runs without sign-in.
@@ -120,7 +123,7 @@ export const auth = betterAuth({
               },
             };
           } catch (error) {
-            // Better Auth redirects to its error page with ?error=<code> and sets no session.
+            // Better Auth redirects to /sign-in with ?error=<code> and sets no session.
             if (error instanceof InviteOnlyError) {
               throw new APIError("FORBIDDEN", { code: "invite_only", message: error.message });
             }

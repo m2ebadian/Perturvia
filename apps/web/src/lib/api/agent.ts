@@ -1,10 +1,9 @@
 import type { Agent, CreateAgentRequest } from "@/features/agents/types";
 import { ApiError } from "@/lib/api/api-error";
-import { API_URL } from "@/lib/api/config";
-import { fetchSignedInOnly } from "@/lib/api/request";
+import { fetchFromApi, fetchSignedInOnly } from "@/lib/api/request";
 
 export async function getAgents(): Promise<Agent[]> {
-  const response = await fetch(`${API_URL}/agents`);
+  const response = await fetchFromApi("/agents");
   if (!response.ok) {
     throw new Error(`Failed to fetch agents: ${response.status}`);
   }
@@ -14,7 +13,7 @@ export async function getAgents(): Promise<Agent[]> {
 }
 
 export async function getAgent(agentId: string): Promise<Agent> {
-  const response = await fetch(`${API_URL}/agents/${agentId}`);
+  const response = await fetchFromApi(`/agents/${agentId}`);
   if (!response.ok) {
     throw new Error(`Failed to fetch agent: ${response.status}`);
   }
