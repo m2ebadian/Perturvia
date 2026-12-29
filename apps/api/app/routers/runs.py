@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.admins import is_admin
 from app.auth import require_service_key, require_user
 from app.benchmarks import Benchmark, load_benchmarks
 from app.database.dependencies import get_db
@@ -102,6 +103,8 @@ def update_run(
     if trace is None:
         # The same answer for someone else's run, so its existence isn't revealed.
         raise HTTPException(status_code=404, detail="Run not found")
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Only admins can change a run's visibility")
 
     trace.is_public = body.is_public
     db.commit()
