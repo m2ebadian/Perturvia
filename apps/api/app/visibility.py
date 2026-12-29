@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import ColumnElement, and_, or_
 from sqlalchemy.orm import Session
 
+from app.admins import is_admin
 from app.models.trace import Trace
 from app.models.user import User
 from app.schemas.trace import TraceScope
@@ -39,9 +40,10 @@ def is_owned_by(trace: Trace, user: User | None) -> bool:
 
 
 def with_ownership(trace: Trace, user: User | None) -> Trace:
-    """Set is_owner on the trace for this user, so it can be returned as a TraceRead."""
-    # A plain attribute, not a column: it depends on who asks and is never stored.
+    """Set is_owner and can_publish for this user, so the trace can be returned as a TraceRead."""
+    # Plain attributes, not columns: they depend on who asks and are never stored.
     trace.is_owner = is_owned_by(trace, user)
+    trace.can_publish = trace.is_owner and is_admin(user)
     return trace
 
 

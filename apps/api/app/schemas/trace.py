@@ -57,6 +57,8 @@ class TraceRead(BaseModel):
     is_public: bool
     # Whether the run belongs to the user who asks. Set by with_ownership.
     is_owner: bool
+    # Whether that user may change is_public: the owner, if they are an admin.
+    can_publish: bool
     started_at: datetime | None
     ended_at: datetime | None
 
