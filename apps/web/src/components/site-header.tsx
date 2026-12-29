@@ -11,7 +11,14 @@ export async function SiteHeader() {
         <Link href="/" className="font-semibold">
           Perturvia
         </Link>
-        <AuthControl displayName={user?.displayName ?? null} />
+        <div className="flex items-center gap-4">
+          {user !== null && (
+            <Link href="/keys" className="text-sm hover:underline">
+              API keys
+            </Link>
+          )}
+          <AuthControl displayName={user?.displayName ?? null} />
+        </div>
       </div>
     </header>
   );
